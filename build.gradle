@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+android {
+    namespace 'co.registro.movimientos'
+    compileSdk 35
+    sourceSets.main.assets.srcDir('database/migrations')
+    defaultConfig {
+        applicationId 'co.registro.movimientos'
+        minSdk 29
+        targetSdk 34
+        versionCode 14
+        versionName '1.3'
+    }
+    flavorDimensions 'distribucion'
+    productFlavors {
+        estable { dimension 'distribucion' }
+        review {
+            dimension 'distribucion'
+            applicationIdSuffix '.prueba'
+            versionCode 16
+            versionName '1.4 Preview'
+        }
+    }
+}

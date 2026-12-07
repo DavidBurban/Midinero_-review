@@ -1,0 +1,4 @@
+<resources>
+    <!-- Configurar únicamente cuando el autor tenga una página de aporte con monto libre. -->
+    <string name="enlace_apoyo" translatable="false"></string>
+</resources>
