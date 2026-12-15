@@ -1,6 +1,7 @@
 package co.registro.movimientos;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.io.BufferedReader;
@@ -13,7 +14,7 @@ final class BaseLocal extends SQLiteOpenHelper {
         "001_inicial.sql", "002_catalogo.sql", "003_vigencias.sql", "004_android.sql",
         "005_v15_presupuestos_reglas.sql", "006_catalogo_monedas_gmf.sql",
         "007_cuentas_rapidas.sql", "008_gestion_cuentas.sql", "009_naturaleza_cuentas_gmf.sql",
-        "010_entidades_perfil_gmf.sql", "011_alcancias.sql", "012_uvt_2027.sql"
+        "010_entidades_perfil_gmf.sql", "011_alcancias.sql", "012_uvt_2027.sql", "013_titularidad_gmf.sql"
     };
     static final int VERSION = MIGRACIONES.length;
     static final int APPLICATION_ID = 0x4D4D3038;
@@ -41,7 +42,17 @@ final class BaseLocal extends SQLiteOpenHelper {
         if (anterior < 0 || anterior > nueva || nueva > VERSION) {
             throw new IllegalArgumentException("Versión SQLite incompatible");
         }
-        for (int i = anterior; i < nueva; i++) ejecutar(contexto, db, MIGRACIONES[i]);
+        for (int i = anterior; i < nueva; i++) {
+            if ("013_titularidad_gmf.sql".equals(MIGRACIONES[i])) agregarNombreTitular(db);
+            ejecutar(contexto, db, MIGRACIONES[i]);
+        }
+    }
+
+    private static void agregarNombreTitular(SQLiteDatabase db) {
+        try (Cursor columnas = db.rawQuery("PRAGMA table_info(cuentas)", null)) {
+            while (columnas.moveToNext()) if ("nombre_titular".equals(columnas.getString(1))) return;
+        }
+        db.execSQL("ALTER TABLE cuentas ADD COLUMN nombre_titular TEXT NOT NULL DEFAULT ''");
     }
 
     private static void ejecutar(Context contexto, SQLiteDatabase db, String archivo) {

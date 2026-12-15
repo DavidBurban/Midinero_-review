@@ -46,7 +46,7 @@ public final class RespaldoFileProvider extends ContentProvider {
     }
 
     private static boolean nombreValido(String nombre) {
-        return nombre.matches("MiDinero-[A-Za-z0-9_-]+\\.(pdf|sqlite)");
+        return nombre.matches("MiDinero-[A-Za-z0-9_-]+\\.(pdf|sqlite|csv)");
     }
 
     private File archivo(Uri uri) throws FileNotFoundException {
@@ -72,7 +72,9 @@ public final class RespaldoFileProvider extends ContentProvider {
 
     @Override public String getType(Uri uri) {
         try {
-            return archivo(uri).getName().endsWith(".pdf") ? "application/pdf" : "application/octet-stream";
+            String nombre = archivo(uri).getName();
+            if (nombre.endsWith(".pdf")) return "application/pdf";
+            return nombre.endsWith(".csv") ? "text/csv" : "application/octet-stream";
         } catch (FileNotFoundException error) {
             return null;
         }

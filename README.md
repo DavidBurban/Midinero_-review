@@ -1,7 +1,8 @@
 # Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-mi-dinero.sqlite y application_id 0x4D4D3038. Estable 1.4 usa el esquema 4 y Review 1.5 usa el esquema 5. En una primera
+`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Ambas ediciones usan SQLite 13.
+Estable migra desde SQLite 4 y Review desde SQLite 12. En una primera
 apertura desde 0.7.1 se importa el registro anterior una sola vez.
 
 La base de la fase 2 se reconstruyó desde el historial de desarrollo y el
@@ -95,33 +96,35 @@ Mi Dinero usa `co.registro.movimientos`. Mi Dinero Review conserva
 `co.registro.movimientos.prueba` para actualizar la edición de prueba ya
 instalada. Android mantiene una base, configuración y permisos por paquete.
 
-En **Ajustes → Actualizaciones**, cada edición acepta su fuente HTTPS
-directa y comprueba que el canal y paquete coincidan. Cuando hay conexión
-se programa una consulta diaria. **Buscar ahora** permite probarla sin
-esperar. En Android 13 se necesita el permiso de notificaciones para los
-avisos. El aviso abre la página de descarga para que decidas si instalas.
+En **Ajustes → Actualizaciones**, puedes activar la comprobación silenciosa al
+abrir la app, como máximo cada seis horas cuando Android detecta conexión.
+Cada edición comprueba el canal y el paquete. Review permite consultar el
+canal Estable. Las operaciones financieras, la lectura local de recibos y
+los respaldos funcionan sin conexión.
 
-Los JSON de `distribucion/` son ejemplos. Para activarlos, cambia las páginas
-por enlaces reales, publica los JSON en URLs HTTPS públicas que devuelvan
-200 sin redirección y configura la URL correspondiente en cada app.
-Publica primero el APK firmado y después actualiza el número de versión
-del JSON. La firma de Review es distinta a la histórica de Estable.
-Para actualizar Estable sobre una instalación anterior se requiere su
-clave original. Sin fuentes publicadas la app sigue funcionando localmente.
+Publica el APK de cada edición con su firma histórica y después el JSON
+correspondiente en el canal HTTPS público. Para actualizar Estable sobre
+una instalación anterior se requiere su clave original. La instantánea 1.4
+se conserva en `src/estable/congelado/` para comprobar la migración.
 
 ## Versiones actuales por canal
 
-| Canal | Nombre de la app | Versión | Código Android |
-|---|---|---|---:|
-| Estable | Mi Dinero | 1.4 | 16 |
-| Review | Mi Dinero Review | 1.7.9 | 35 |
+| Canal | Paquete | Versión | Código Android |
+|---|---|---:|---:|
+| Estable | `co.registro.movimientos` | 1.7.10 | 36 |
+| Review | `co.registro.movimientos.prueba` | 1.7.10 | 36 |
 
-Estable 1.4 se compila con la instantánea del tag `v1.4.0-preview` y
-el identificador `co.registro.movimientos`. Incluye los atajos, la calculadora,
-las fechas rápidas, duplicar, seguir anotando, compartir avisos y la privacidad
-visual de la 1.4. Usa SQLite 4. Para instalarla sobre Estable 1.3 conservando
-los datos, se necesita la misma clave de firma usada en esa instalación.
-Los ejemplos de fuentes HTTPS conservan la versión de su propio canal.
+Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
+una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
+del mismo titular. Si dejas el titular sin nombre, la cuenta tendrá su propio
+cupo. La marca de 350 UVT y el acumulado de 65 UVT se calculan por titular.
+El tope operativo de 210,50 UVT se mantiene por cuenta. Los débitos confirmados
+conservan el titular con el que fueron registrados. El GMF es una estimación
+sobre los movimientos anotados y usa la UVT vigente en la fecha del débito.
+
+En **Respaldo y portabilidad**, guarda o comparte SQLite y CSV. El PDF mensual
+se genera desde **Reportes**. Para enviarlos a Google Drive, selecciónalo en
+el menú de Android. La subida la gestiona Drive cuando hay conexión.
 
 ## Review 1.5
 

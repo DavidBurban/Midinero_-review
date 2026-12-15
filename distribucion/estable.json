@@ -2,7 +2,7 @@
   "formato": 1,
   "canal": "estable",
   "paquete": "co.registro.movimientos",
-  "codigo": 16,
-  "version": "1.4",
-  "pagina": "https://example.invalid/mi-dinero/estable"
+  "codigo": 36,
+  "version": "1.7.10",
+  "pagina": "https://github.com/DavidBurban/MiDinero-actualizaciones/releases/download/v1.7.10/MiDinero-1.7.10-estable.apk"
 }

@@ -225,6 +225,14 @@ final class CatalogoLocal {
     static void guardarCuenta(Context contexto, String cuentaAnterior, String tipoId, String entidadNueva,
                               String tipoNuevo, String alias, String codigo, NaturalezaCuenta naturalezaCuenta,
                               String bancoSeleccionado, boolean credito, Long cupo, boolean marcar350) {
+        guardarCuenta(contexto, cuentaAnterior, tipoId, entidadNueva, tipoNuevo, alias, codigo,
+            naturalezaCuenta, bancoSeleccionado, credito, cupo, marcar350, false, "");
+    }
+
+    static void guardarCuenta(Context contexto, String cuentaAnterior, String tipoId, String entidadNueva,
+                              String tipoNuevo, String alias, String codigo, NaturalezaCuenta naturalezaCuenta,
+                              String bancoSeleccionado, boolean credito, Long cupo, boolean marcar350,
+                              boolean otroTitular, String nombreTitular) {
         String nombre = nombreValido(alias, "Escribe el nombre de la cuenta.");
         String moneda = normalizarMoneda(codigo);
         SQLiteDatabase db = Registro.db(contexto);
@@ -283,6 +291,8 @@ final class CatalogoLocal {
             if (!esCredito && PoliticaCuentas.clasificable(db, cuentaId) && naturalezaCuenta != null)
                 PoliticaCuentas.naturalezaInicial(db, cuentaId, naturalezaCuenta);
             if (esCredito || antesCredito) CuentasLocales.guardarLimite(db, cuentaId, esCredito ? cupo : null);
+            PoliticaCuentas.asignarTitular(db, cuentaId, otroTitular, nombreTitular,
+                cuentaAnterior == null ? "0001-01-01" : java.time.LocalDate.now(Registro.BOGOTA).toString());
             if (marcar350) PoliticaCuentas.cambiarMarca(contexto, cuentaId);
             db.setTransactionSuccessful();
         } finally {

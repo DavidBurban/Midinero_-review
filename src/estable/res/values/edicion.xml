@@ -1,4 +1,4 @@
 <resources>
     <string name="nombre_app">Mi Dinero</string>
-    <string name="fuente_actualizaciones" translatable="false"></string>
+    <string name="fuente_actualizaciones" translatable="false">https://raw.githubusercontent.com/DavidBurban/MiDinero-actualizaciones/main/estable.json</string>
 </resources>

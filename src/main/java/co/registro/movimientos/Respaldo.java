@@ -189,33 +189,37 @@ final class Respaldo {
     static void exportarCsv(Context contexto, Uri destino, JSONArray lista) throws IOException {
         try (OutputStream salida = contexto.getContentResolver().openOutputStream(destino, "wt")) {
             if (salida == null) throw new IOException("No se pudo abrir el destino CSV.");
-            salida.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
-            try (BufferedWriter escritor = new BufferedWriter(
-                    new OutputStreamWriter(salida, StandardCharsets.UTF_8))) {
-                escritor.write("id,fecha,tipo,estado,monto_cop,cuenta_origen,cuenta_destino,categoria,motivo,"
-                    + "gmf_estado,gmf_impuesto_cop,canal,moneda,monto,medio,referencia,comercio\n");
-                for (int i = 0; i < lista.length(); i++) {
-                    JSONObject item = lista.optJSONObject(i);
-                    String moneda = item.optString("moneda", CatalogoLocal.COP);
-                    String monto = item.optString("monto");
-                    String gmfCop = item.isNull("gmfCent")
-                        ? ""
-                        : java.math.BigDecimal.valueOf(item.optLong("gmfCent"), 2).toPlainString();
-                    escritor.write(csv(item.optString("id")) + ","
-                        + csv(item.optString("fechaCivil")) + ","
-                        + csv(item.isNull("saldoConciliado") ? item.optString("tipo") : "ajuste") + ","
-                        + csv(item.optString("estado")) + ","
-                        + csv(CatalogoLocal.COP.equals(moneda) ? monto : "") + ","
-                        + csv(item.optString("cuentaOrigen")) + ","
-                        + csv(item.optString("cuentaDestino")) + ","
-                        + csv(item.optString("categoria")) + ","
-                        + csv(item.optString("motivo")) + ","
-                        + csv(item.optString("gmfEstado")) + ","
-                        + csv(gmfCop) + ","
-                        + csv(item.optString("origen")) + ","
-                        + csv(moneda) + "," + csv(monto) + "," + csv(item.optString("medio")) + ","
-                        + csv(item.optString("referencia")) + "," + csv(item.optString("comercio")) + "\n");
-                }
+            escribirCsv(salida, lista);
+        }
+    }
+
+    static void escribirCsv(OutputStream salida, JSONArray lista) throws IOException {
+        salida.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+        try (BufferedWriter escritor = new BufferedWriter(
+                new OutputStreamWriter(salida, StandardCharsets.UTF_8))) {
+            escritor.write("id,fecha,tipo,estado,monto_cop,cuenta_origen,cuenta_destino,categoria,motivo,"
+                + "gmf_estado,gmf_impuesto_cop,canal,moneda,monto,medio,referencia,comercio\n");
+            for (int i = 0; i < lista.length(); i++) {
+                JSONObject item = lista.optJSONObject(i);
+                String moneda = item.optString("moneda", CatalogoLocal.COP);
+                String monto = item.optString("monto");
+                String gmfCop = item.isNull("gmfCent")
+                    ? ""
+                    : java.math.BigDecimal.valueOf(item.optLong("gmfCent"), 2).toPlainString();
+                escritor.write(csv(item.optString("id")) + ","
+                    + csv(item.optString("fechaCivil")) + ","
+                    + csv(item.isNull("saldoConciliado") ? item.optString("tipo") : "ajuste") + ","
+                    + csv(item.optString("estado")) + ","
+                    + csv(CatalogoLocal.COP.equals(moneda) ? monto : "") + ","
+                    + csv(item.optString("cuentaOrigen")) + ","
+                    + csv(item.optString("cuentaDestino")) + ","
+                    + csv(item.optString("categoria")) + ","
+                    + csv(item.optString("motivo")) + ","
+                    + csv(item.optString("gmfEstado")) + ","
+                    + csv(gmfCop) + ","
+                    + csv(item.optString("origen")) + ","
+                    + csv(moneda) + "," + csv(monto) + "," + csv(item.optString("medio")) + ","
+                    + csv(item.optString("referencia")) + "," + csv(item.optString("comercio")) + "\n");
             }
         }
     }

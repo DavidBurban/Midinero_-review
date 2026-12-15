@@ -4,23 +4,9 @@ plugins {
 android {
     namespace 'co.registro.movimientos'
     compileSdk 35
-    // Review evoluciona en src/main. Estable compila la instantánea limpia de la 1.4.
+    // Ambas ediciones comparten motor e interfaz. El paquete y los recursos de distribución se aíslan por flavor.
     sourceSets {
         main {
-            manifest.srcFile 'src/comun/AndroidManifest.xml'
-            java.setSrcDirs([])
-            res.setSrcDirs([])
-        }
-        estable {
-            manifest.srcFile 'src/estable/congelado/src/main/AndroidManifest.xml'
-            java.setSrcDirs(['src/estable/congelado/src/main/java'])
-            res.setSrcDirs(['src/estable/res', 'src/estable/congelado/src/main/res'])
-            assets.setSrcDirs(['src/estable/congelado/database/migrations'])
-        }
-        review {
-            manifest.srcFile 'src/main/AndroidManifest.xml'
-            java.setSrcDirs(['src/main/java'])
-            res.setSrcDirs(['src/review/res', 'src/main/res'])
             assets.setSrcDirs(['database/migrations', 'src/review/assets'])
         }
     }
@@ -33,18 +19,18 @@ android {
     productFlavors {
         estable {
             dimension 'distribucion'
-            versionCode 16
-            versionName '1.4'
+            versionCode 36
+            versionName '1.7.10'
         }
         review {
             dimension 'distribucion'
             applicationIdSuffix '.prueba'
-            versionCode 35
-            versionName = "1.7.9"
+            versionCode 36
+            versionName "1.7.10"
         }
     }
 }
 
 dependencies {
-    reviewImplementation files('libs/review/tesseract4android-4.9.0.aar')
+    implementation files('libs/review/tesseract4android-4.9.0.aar')
 }

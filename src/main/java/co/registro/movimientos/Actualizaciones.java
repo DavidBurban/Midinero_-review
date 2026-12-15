@@ -1,85 +1,78 @@
 package co.registro.movimientos;
 
-import android.Manifest;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
-import android.app.job.JobInfo;
-import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
-import android.app.job.JobService;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 
-public final class Actualizaciones extends JobService {
-    private static final int TRABAJO = 901;
-    private static final String CANAL = "actualizaciones";
-    private final Map<JobParameters, Thread> activos = new HashMap<>();
+final class Actualizaciones {
+    private static final String ESTABLE = "co.registro.movimientos";
+
+    private Actualizaciones() {}
 
     static SharedPreferences datos(Context contexto) {
         return contexto.getSharedPreferences("actualizaciones", Context.MODE_PRIVATE);
     }
 
+    static void cancelarTrabajoAnterior(Context contexto) {
+        JobScheduler gestor = contexto.getSystemService(JobScheduler.class);
+        if (gestor != null) gestor.cancel(901);
+    }
+
+    static String canal(Context contexto) {
+        return contexto.getPackageName().endsWith(".prueba") && !datos(contexto).getBoolean("solo_estables", false)
+            ? "review" : "estable";
+    }
+
     static String fuente(Context contexto) {
+        if ("estable".equals(canal(contexto)) && !ESTABLE.equals(contexto.getPackageName()))
+            return contexto.getString(R.string.fuente_estable).trim();
         return datos(contexto).getString("fuente", contexto.getString(R.string.fuente_actualizaciones)).trim();
     }
 
-    static synchronized void comprobarAlAbrir(Context contexto) {
-        SharedPreferences opciones = datos(contexto);
+    static synchronized void comprobarAlAbrir(Context contexto, Consumer<Version> disponible) {
         Context app = contexto.getApplicationContext();
+        SharedPreferences opciones = datos(app);
+        if (!opciones.getBoolean("consultar_auto", false)) return;
         String origen = fuente(app);
+        String canal = canal(app);
         if (origen.isEmpty()) return;
-        android.net.ConnectivityManager red = app.getSystemService(android.net.ConnectivityManager.class);
-        android.net.Network activa = red == null ? null : red.getActiveNetwork();
-        android.net.NetworkCapabilities capacidades = activa == null ? null : red.getNetworkCapabilities(activa);
-        if (capacidades == null || !capacidades.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
+        ConnectivityManager red = app.getSystemService(ConnectivityManager.class);
+        Network activa = red == null ? null : red.getActiveNetwork();
+        NetworkCapabilities capacidades = activa == null ? null : red.getNetworkCapabilities(activa);
+        if (capacidades == null || !capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
         long ahora = System.currentTimeMillis();
-        long previa = opciones.getLong("ultima_apertura", 0L);
-        if (!venceConsulta(ahora, previa)) return;
+        if (!venceConsulta(ahora, opciones.getLong("ultima_apertura", 0L))) return;
         opciones.edit().putLong("ultima_apertura", ahora).apply();
         new Thread(() -> {
             try {
-                avisarConsulta(app, origen);
-            } catch (Exception error) {
-                android.util.Log.d("MiDinero", "Comprobación silenciosa sin resultado");
+                Version version = consultar(app, origen, canal);
+                if (version != null && opciones.getBoolean("consultar_auto", false) && origen.equals(fuente(app))
+                        && canal.equals(canal(app)) && opciones.getLong("saltar_" + canal, 0) != version.codigo) {
+                    disponible.accept(version);
+                }
+            } catch (Exception ignorado) {
+                // Una falla de conexión o de la fuente no interrumpe el inicio ni el uso local.
             }
         }, "MiDinero-actualizacion-al-abrir").start();
     }
 
     static boolean venceConsulta(long ahora, long anterior) {
         return anterior <= 0L || ahora < anterior || ahora - anterior >= TimeUnit.HOURS.toMillis(6);
-    }
-
-    private static void avisarConsulta(Context contexto, String origen) throws Exception {
-        Version version = consultar(contexto, origen);
-        if (version == null || Thread.currentThread().isInterrupted()) return;
-        synchronized (Actualizaciones.class) {
-            SharedPreferences opciones = datos(contexto);
-            if (origen.equals(fuente(contexto)) && version.codigo > opciones.getLong("avisada", 0)
-                    && publicar(contexto, version)) opciones.edit().putLong("avisada", version.codigo).apply();
-        }
-    }
-
-    static String canal(Context contexto) {
-        return contexto.getPackageName().endsWith(".prueba") ? "review" : "estable";
     }
 
     static URI https(String valor) {
@@ -91,28 +84,19 @@ public final class Actualizaciones extends JobService {
         return uri;
     }
 
-    static boolean programar(Context contexto) {
-        JobScheduler gestor = contexto.getSystemService(JobScheduler.class);
-        if (fuente(contexto).isEmpty() || !datos(contexto).getBoolean("consultar_auto", false)) {
-            gestor.cancel(TRABAJO);
-            return false;
-        }
-        if (gestor.getPendingJob(TRABAJO) != null) return true;
-        JobInfo job = new JobInfo.Builder(TRABAJO, new ComponentName(contexto, Actualizaciones.class))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
-            .setPeriodic(TimeUnit.DAYS.toMillis(1)).build();
-        return gestor.schedule(job) == JobScheduler.RESULT_SUCCESS;
-    }
-
     static final class Version {
         final long codigo;
         final String nombre;
         final URI pagina;
+        final String canal;
+        final String paquete;
 
-        Version(long codigo, String nombre, URI pagina) {
+        Version(long codigo, String nombre, URI pagina, String canal, String paquete) {
             this.codigo = codigo;
             this.nombre = nombre;
             this.pagina = pagina;
+            this.canal = canal;
+            this.paquete = paquete;
         }
     }
 
@@ -127,30 +111,32 @@ public final class Actualizaciones extends JobService {
         if (codigo <= instalada) return null;
         String nombre = datos.getString("version").trim();
         if (nombre.isEmpty() || nombre.length() > 40) throw new IOException("Versión no válida.");
-        return new Version(codigo, nombre, https(datos.getString("pagina")));
+        return new Version(codigo, nombre, https(datos.getString("pagina")), canal, paquete);
     }
 
-    static Version consultar(Context contexto, String fuente) throws Exception {
+    private static Version consultar(Context contexto, String fuente, String canal) throws Exception {
+        String paquete = "estable".equals(canal) ? ESTABLE : contexto.getPackageName();
+        long instalada = 0L;
+        try {
+            instalada = contexto.getPackageManager().getPackageInfo(paquete, 0).getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException ignorado) {
+            // Estable puede ofrecerse como instalación independiente desde Review.
+        }
         HttpsURLConnection conexion = (HttpsURLConnection) https(fuente).toURL().openConnection();
         conexion.setConnectTimeout(10000);
         conexion.setReadTimeout(10000);
         conexion.setInstanceFollowRedirects(false);
         conexion.setRequestProperty("Accept", "application/json");
         try {
-            if (conexion.getResponseCode() != 200) throw new IOException("La fuente no está disponible.");
+            if (conexion.getResponseCode() != 200) return null;
             try (InputStream entrada = conexion.getInputStream();
                  ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096];
                 for (int n; (n = entrada.read(buffer)) != -1;) {
-                    if (Thread.currentThread().isInterrupted() || bytes.size() + n > 65536) {
-                        throw new IOException("La consulta no se pudo completar.");
-                    }
+                    if (Thread.currentThread().isInterrupted() || bytes.size() + n > 65536) return null;
                     bytes.write(buffer, 0, n);
                 }
-                long instalada = contexto.getPackageManager().getPackageInfo(contexto.getPackageName(), 0)
-                    .getLongVersionCode();
-                return leer(new String(bytes.toByteArray(), StandardCharsets.UTF_8),
-                    canal(contexto), contexto.getPackageName(), instalada);
+                return leer(new String(bytes.toByteArray(), StandardCharsets.UTF_8), canal, paquete, instalada);
             }
         } finally {
             conexion.disconnect();
@@ -159,50 +145,5 @@ public final class Actualizaciones extends JobService {
 
     static Intent abrir(Version version) {
         return new Intent(Intent.ACTION_VIEW, Uri.parse(version.pagina.toString()));
-    }
-
-    @Override public boolean onStartJob(JobParameters parametros) {
-        String fuente = fuente(this);
-        if (fuente.isEmpty() || !datos(this).getBoolean("consultar_auto", false)) return false;
-        Thread hilo = new Thread(() -> {
-            try {
-                avisarConsulta(this, fuente);
-            } catch (Exception error) {
-                android.util.Log.w("MiDinero", "No se pudo consultar la nueva versión", error);
-            } finally {
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    if (activos.remove(parametros) != null) jobFinished(parametros, false);
-                });
-            }
-        }, "MiDinero-actualizaciones");
-        activos.put(parametros, hilo);
-        hilo.start();
-        return true;
-    }
-
-    @Override public boolean onStopJob(JobParameters parametros) {
-        Thread hilo = activos.remove(parametros);
-        if (hilo != null) hilo.interrupt();
-        return false;
-    }
-
-    private static boolean publicar(Context contexto, Version version) {
-        if (Build.VERSION.SDK_INT >= 33
-                && contexto.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        NotificationManager gestor = contexto.getSystemService(NotificationManager.class);
-        if (!gestor.areNotificationsEnabled()) return false;
-        gestor.createNotificationChannel(new NotificationChannel(
-            CANAL, "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT));
-        if (gestor.getNotificationChannel(CANAL).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
-        PendingIntent enlace = PendingIntent.getActivity(contexto, (int) version.codigo, abrir(version),
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        gestor.notify(TRABAJO, new Notification.Builder(contexto, CANAL)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Nueva versión de " + contexto.getApplicationInfo().loadLabel(contexto.getPackageManager()))
-            .setContentText("Versión " + version.nombre + " disponible")
-            .setContentIntent(enlace).setAutoCancel(true).build());
-        return true;
     }
 }

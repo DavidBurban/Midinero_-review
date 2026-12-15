@@ -9,16 +9,16 @@ public final class PruebaActualizaciones {
         String review = Files.readString(Path.of("distribucion/review.json"));
         String paqueteEstable = "co.registro.movimientos";
         String paqueteReview = "co.registro.movimientos.prueba";
-        Actualizaciones.Version promocion = Actualizaciones.leer(estable, "estable", paqueteEstable, 14);
-        if (promocion.codigo != 16 || !"1.4".equals(promocion.nombre)) throw new AssertionError();
-        Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 26);
-        if (preview.codigo != 35 || !"1.7.9".equals(preview.nombre)) throw new AssertionError();
+        Actualizaciones.Version promocion = Actualizaciones.leer(estable, "estable", paqueteEstable, 16);
+        if (promocion.codigo != 36 || !"1.7.10".equals(promocion.nombre)) throw new AssertionError();
+        Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 35);
+        if (preview.codigo != 36 || !"1.7.10".equals(preview.nombre)) throw new AssertionError();
         Actualizaciones.Version desdeCompilacionInterna =
             Actualizaciones.leer(review, "review", paqueteReview, 19);
         if (desdeCompilacionInterna == null || desdeCompilacionInterna.codigo != preview.codigo)
             throw new AssertionError();
-        if (Actualizaciones.leer(review, "review", paqueteReview, 35) != null) throw new AssertionError();
-        if (Actualizaciones.leer(estable, "estable", paqueteEstable, 16) != null) throw new AssertionError();
+        if (Actualizaciones.leer(review, "review", paqueteReview, 36) != null) throw new AssertionError();
+        if (Actualizaciones.leer(estable, "estable", paqueteEstable, 36) != null) throw new AssertionError();
         rechazar(estable, "review", paqueteReview);
         rechazar(review, "estable", paqueteEstable);
         rechazar(review, "review", paqueteEstable);

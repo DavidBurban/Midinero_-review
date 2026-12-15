@@ -988,37 +988,44 @@ final class Registro {
     }
 
     static synchronized long acumuladoGmfLocal(Context contexto, LocalDate fecha) {
-        return acumuladoGmfLocal(db(contexto), fecha, null);
+        return acumuladoGmfLocal(db(contexto), fecha, null, "");
     }
 
-    private static long acumuladoGmfLocal(SQLiteDatabase db, LocalDate fecha, String excluir) {
+    static synchronized long acumuladoGmfTitular(Context contexto, LocalDate fecha, String cuenta) {
+        SQLiteDatabase db = db(contexto);
+        return acumuladoGmfLocal(db, fecha, null, PoliticaCuentas.titularEnFecha(db, cuenta, fecha.toString()));
+    }
+
+    private static long acumuladoGmfLocal(SQLiteDatabase db, LocalDate fecha, String excluir, String titular) {
         // Los débitos ordinarios ya exentos del mes conservan su consumo si se cambia la cuenta marcada.
         String sql = "SELECT COALESCE(SUM(m.monto_cent),0) FROM movimientos m "
             + "WHERE m.fecha>=? AND m.fecha<=? AND m.id<>? AND m.tipo IN ('gasto','transferencia') "
             + "AND m.estado='completo' AND m.eliminado_ms IS NULL AND m.transferencia_id IS NULL "
             + "AND COALESCE(m.canal_legacy,'')<>'Conciliación' "
             + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id=m.id AND mm.moneda<>'COP') "
+            + "AND " + PoliticaCuentas.TITULAR_DEBITO + "=? "
             + "AND (EXISTS (SELECT 1 FROM snapshots_gmf s WHERE s.movimiento_id=m.id "
             + "AND s.base='exceso' AND s.tope_cent=s.uvt_cent*350) "
             + "OR (EXISTS (SELECT 1 FROM gmf_cuentas_350 g WHERE g.cuenta_id=m.cuenta_origen_id "
             + "AND g.desde<=m.fecha AND (g.hasta IS NULL OR g.hasta>m.fecha)) "
             + "AND " + PoliticaCuentas.NATURALEZA_EN_FECHA + " IN ('DEPOSITO_ORDINARIO','CUENTA_AHORROS','CUENTA_CORRIENTE')))";
         try (Cursor c = db.rawQuery(sql, new String[]{
-                fecha.withDayOfMonth(1).toString(), fecha.toString(), excluir == null ? "" : excluir})) {
+                fecha.withDayOfMonth(1).toString(), fecha.toString(), excluir == null ? "" : excluir, titular})) {
             return c.moveToFirst() ? c.getLong(0) : 0;
         }
     }
 
-    private static long debitosBajoMonto(SQLiteDatabase db, String cuenta, LocalDate fecha, String excluir) {
-        String sql = "SELECT COALESCE(SUM(m.monto_cent),0) FROM movimientos m "
-            + "WHERE m.cuenta_origen_id=? AND m.fecha>=? AND m.fecha<=? AND m.id<>? "
+    private static long debitosBajoMonto(SQLiteDatabase db, String ambito, LocalDate fecha, String excluir,
+                                         boolean porTitular) {
+        String sql = "SELECT COALESCE(SUM(m.monto_cent),0) FROM movimientos m WHERE "
+            + (porTitular ? PoliticaCuentas.TITULAR_DEBITO : "m.cuenta_origen_id") + "=? AND m.fecha>=? AND m.fecha<=? AND m.id<>? "
             + "AND (m.transferencia_id IS NULL OR m.transferencia_id<>?) AND m.tipo IN ('gasto','transferencia') "
             + "AND m.estado='completo' AND m.eliminado_ms IS NULL AND COALESCE(m.canal_legacy,'')<>'Conciliación' "
             + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id=m.id AND mm.moneda<>'COP') "
             + "AND " + PoliticaCuentas.NATURALEZA_EN_FECHA + "='DEPOSITO_BAJO_MONTO'";
         String omitir = excluir == null ? "" : excluir;
         try (Cursor c = db.rawQuery(sql, new String[]{
-                cuenta, fecha.withDayOfMonth(1).toString(), fecha.toString(), omitir, omitir})) {
+                ambito, fecha.withDayOfMonth(1).toString(), fecha.toString(), omitir, omitir})) {
             return c.moveToFirst() ? c.getLong(0) : 0;
         }
     }
@@ -1050,7 +1057,7 @@ final class Registro {
         SQLiteDatabase db = db(contexto);
         if (PoliticaCuentas.naturaleza(db, cuenta, fecha.toString()) != NaturalezaCuenta.DEPOSITO_BAJO_MONTO) return null;
         long tope = NaturalezaCuenta.topeOperativoCent(PoliticaCuentas.uvt(db, fecha).pesos);
-        return new CupoBajoMonto(tope, saldo, debitosBajoMonto(db, cuenta, fecha, null));
+        return new CupoBajoMonto(tope, saldo, debitosBajoMonto(db, cuenta, fecha, null, false));
     }
 
     static synchronized Simulacion simular(Context contexto, LocalDate fecha, long montoCent, String cuenta,
@@ -1073,6 +1080,7 @@ final class Registro {
         boolean confirmada = false;
         String dia = fecha.toString();
         NaturalezaCuenta naturaleza = PoliticaCuentas.naturaleza(db, cuenta, dia);
+        String titular = PoliticaCuentas.titularEnFecha(db, cuenta, dia);
         if (demo && cuenta != null) {
             String sql = "SELECT r.id,r.tope_cent,r.tope_uvt,r.base,r.tarifa_por_mil "
                 + "FROM reglas_gmf r JOIN cuentas c ON r.tipo_id=c.tipo_id WHERE c.id=? AND r.desde<=? AND r.hasta>?";
@@ -1087,16 +1095,16 @@ final class Registro {
                 }
             }
         } else if (naturaleza == NaturalezaCuenta.DEPOSITO_BAJO_MONTO) {
-            // Art. 879, numeral 25 y parágrafo 4. Estimación local por depósito.
-            if (acumuladoCent == null) acumuladoCent = debitosBajoMonto(db, cuenta, fecha, excluir);
+            // La app estima el cupo de 65 UVT por titular. El límite operativo se mide por depósito.
+            if (acumuladoCent == null) acumuladoCent = debitosBajoMonto(db, titular, fecha, excluir, true);
             base = CalculadoraGmf.Base.EXCESO;
             tope = naturaleza.topeGmfCent(uvt.pesos);
             confirmada = true;
         } else if (PoliticaCuentas.admiteMarca350(naturaleza)) {
-            Set<String> marcadas = PoliticaCuentas.marcasOrdinarias(db, dia);
+            Set<String> marcadas = PoliticaCuentas.marcasOrdinarias(db, dia, titular);
             if (marcadas.size() <= 1 || !marcadas.contains(cuenta)) {
                 if (marcadas.contains(cuenta)) {
-                    if (acumuladoCent == null) acumuladoCent = acumuladoGmfLocal(db, fecha, excluir);
+                    if (acumuladoCent == null) acumuladoCent = acumuladoGmfLocal(db, fecha, excluir, titular);
                     base = CalculadoraGmf.Base.EXCESO;
                     tope = naturaleza.topeGmfCent(uvt.pesos);
                 } else {

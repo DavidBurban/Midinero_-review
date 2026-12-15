@@ -64,6 +64,7 @@ public final class Inicio extends Activity {
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
+    private Actualizaciones.Version actualizacionPendiente;
     private boolean leyendoComprobante;
     private LinearLayout contenido;
     private ScrollView pantalla;
@@ -103,7 +104,7 @@ public final class Inicio extends Activity {
         super.onCreate(estado);
         cristal = new EstiloCristal(this, azul);
         RespaldoSemanal.programar(this, false);
-        Actualizaciones.programar(this);
+        Actualizaciones.cancelarTrabajoAnterior(this);
         if (estado != null) {
             consultaActividad = estado.getString("consultaActividad", "");
             periodoActividad = estado.getInt("periodoActividad", 2);
@@ -167,7 +168,10 @@ public final class Inicio extends Activity {
         super.onResume();
         Registro.observar(cambios);
         cristal.halos(true);
-        if (Actualizaciones.datos(this).getBoolean("consultar_auto", false)) Actualizaciones.comprobarAlAbrir(this);
+        Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
+            actualizacionPendiente = version;
+            mostrarActualizacionPendiente();
+        }));
         mostrar();
     }
 
@@ -1694,52 +1698,31 @@ public final class Inicio extends Activity {
             return;
         }
         String formato = mime;
-        if (!ComprobantesIA.configurada(this)) {
-            leerComprobante(uri, formato, textoAdjunto, false);
-            return;
-        }
-        new DialogoPrivado().setTitle("Leer comprobante")
-            .setItems(new String[]{"Leer en el teléfono", "Analizar con Gemini"}, (d, opcion) -> {
-                if (opcion == 0) leerComprobante(uri, formato, textoAdjunto, false);
-                else new DialogoPrivado().setTitle("¿Enviar este comprobante a Gemini?")
-                    .setMessage("Google recibirá una imagen de este archivo. La tarifa depende de tu propia clave de Gemini.")
-                    .setNegativeButton("Cancelar", null)
-                    .setPositiveButton("Enviar imagen", (a, b) -> leerComprobante(uri, formato, textoAdjunto, true)).show();
-            }).setNegativeButton("Cancelar", null).show();
+        leerComprobante(uri, formato, textoAdjunto);
     }
 
-    private void leerComprobante(Uri uri, String mime, String adjunto, boolean externo) {
+    private void leerComprobante(Uri uri, String mime, String adjunto) {
         if (leyendoComprobante) {
             Toast.makeText(this, "Espera a que termine la lectura actual", Toast.LENGTH_SHORT).show();
             return;
         }
         leyendoComprobante = true;
-        Toast.makeText(this, externo ? "Analizando con Gemini…" : "Leyendo en el teléfono…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Leyendo en el teléfono…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             String resultado = "";
-            boolean fallo = false;
             android.graphics.Bitmap foto = null;
             try {
                 foto = ComprobantesLocales.abrir(getApplicationContext(), uri, mime);
-                resultado = externo ? ComprobantesIA.analizar(getApplicationContext(), foto)
-                    : ComprobantesLocales.leer(getApplicationContext(), foto);
+                resultado = ComprobantesLocales.leer(getApplicationContext(), foto);
             } catch (Exception | LinkageError error) {
-                fallo = true;
+                android.util.Log.d("MiDinero", "No se pudo leer el comprobante local");
             } finally {
                 if (foto != null) foto.recycle();
             }
             String leido = resultado;
-            boolean errorLectura = fallo;
             runOnUiThread(() -> {
                 leyendoComprobante = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (errorLectura && externo) {
-                    new DialogoPrivado().setTitle("Gemini no respondió")
-                        .setMessage("Revisa la conexión, la clave o el cupo de tu cuenta.")
-                        .setNegativeButton("Cerrar", null)
-                        .setPositiveButton("Leer en el teléfono", (d, w) -> leerComprobante(uri, mime, adjunto, false)).show();
-                    return;
-                }
                 String frase = leido.isEmpty() ? adjunto : leido + (adjunto.isEmpty() ? "" : "\n" + adjunto);
                 if (frase.isEmpty()) {
                     avisoModal("No se pudo leer el comprobante", "Prueba con una imagen nítida. En PDF se lee la primera página.");
@@ -1748,36 +1731,6 @@ public final class Inicio extends Activity {
                 procesarEntradaAsistente(frase.substring(0, Math.min(frase.length(), 12000)), false, true);
             });
         }, "lectura-comprobante").start();
-    }
-
-    private void ajustarComprobantesIA() {
-        boolean configurada = ComprobantesIA.configurada(this);
-        LinearLayout ficha = campos();
-        texto(ficha, "La lectura en el teléfono está incluida. Gemini usa tu clave personal y te pide permiso antes de enviar cada imagen.",
-            15, cristal.tinta, false);
-        EditText entrada = campo(ficha, "Clave personal de Gemini", "", false);
-        entrada.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        entrada.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        AlertDialog.Builder crear = new DialogoPrivado().setTitle("Gemini para comprobantes").setView(envolver(ficha))
-            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar clave", null);
-        if (configurada) crear.setNeutralButton("Quitar clave", (d, w) -> {
-            ComprobantesIA.quitar(this);
-            ajustes();
-        });
-        AlertDialog dialogo = crear.show();
-        dialogo.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            try {
-                ComprobantesIA.guardar(this, entrada.getText().toString().trim());
-                entrada.setText("");
-                dialogo.dismiss();
-                ajustes();
-            } catch (IllegalArgumentException error) {
-                entrada.setError("Revisa el formato de la clave");
-            } catch (Exception error) {
-                avisoModal("No se pudo guardar la clave", "Vuelve a intentarlo desde Ajustes.");
-            }
-        });
     }
 
     private android.content.SharedPreferences experiencia() {
@@ -2609,12 +2562,27 @@ public final class Inicio extends Activity {
     }
 
     private void filaCuenta(LinearLayout lista, CuentasLocales.Saldo cuenta, boolean favorita) {
-        String estado = cuenta.moneda + " · " + saldoVisible(cuenta.total, cuenta.moneda);
+        LocalDate hoy = LocalDate.now(Registro.BOGOTA);
+        PoliticaCuentas.Titular titular = PoliticaCuentas.titular(this, cuenta.id);
+        NaturalezaCuenta naturaleza = PoliticaCuentas.naturaleza(this, cuenta.id, hoy);
+        String estado = cuenta.moneda + " · " + saldoVisible(cuenta.total, cuenta.moneda)
+            + "\n" + insigniaTitular(cuenta.id, naturaleza, titular, hoy);
         if (cuenta.activa) {
-            Registro.CupoBajoMonto cupo = Registro.cupoBajoMonto(this, cuenta.id, LocalDate.now(Registro.BOGOTA), cuenta.total);
+            Registro.CupoBajoMonto cupo = Registro.cupoBajoMonto(this, cuenta.id, hoy, cuenta.total);
             if (cupo != null && cupo.alerta()) estado += "\nTope de bajo monto · " + cupoRestante(cupo);
         }
         enlaceAjustes(lista, (favorita ? "★ " : "") + cuenta.nombre, estado, () -> detalleCuenta(cuenta.id));
+    }
+
+    private String insigniaTitular(String cuenta, NaturalezaCuenta naturaleza, PoliticaCuentas.Titular titular, LocalDate hoy) {
+        if (naturaleza == NaturalezaCuenta.DEPOSITO_BAJO_MONTO)
+            return "Exención estimada 65 UVT · " + titular.etiqueta();
+        if (PoliticaCuentas.admiteMarca350(naturaleza)) {
+            java.util.Set<String> marcas = PoliticaCuentas.marcasDelTitular(this, hoy, cuenta);
+            if (marcas.contains(cuenta)) return (marcas.size() == 1 ? "Exenta 350 UVT" : "Exención por confirmar")
+                + " · " + titular.etiqueta();
+        }
+        return titular.etiqueta();
     }
 
     private void detalleCuenta(String id) {
@@ -2653,14 +2621,16 @@ public final class Inicio extends Activity {
             texto(resumen, "Saldo por encima de tu límite", 14, cristal.ambar, true);
         LocalDate hoy = LocalDate.now(Registro.BOGOTA);
         NaturalezaCuenta naturaleza = PoliticaCuentas.naturaleza(this, cuenta.id, hoy);
+        PoliticaCuentas.Titular titular = PoliticaCuentas.titular(this, cuenta.id);
         if (naturaleza != null) texto(resumen, naturaleza.toString(), 14, cristal.gris, false);
+        texto(resumen, insigniaTitular(cuenta.id, naturaleza, titular, hoy), 14, cristal.verde, true);
         Registro.CupoBajoMonto cupo = Registro.cupoBajoMonto(this, cuenta.id, hoy, cuenta.total);
         if (cupo != null) mostrarCupoCuenta(ficha, cupo);
         if (PoliticaCuentas.admiteMarca350(naturaleza)) {
-            java.util.Set<String> marcadas = PoliticaCuentas.marcasOrdinarias(this, hoy);
+            java.util.Set<String> marcadas = PoliticaCuentas.marcasDelTitular(this, hoy, cuenta.id);
             if (marcadas.size() == 1 && marcadas.contains(cuenta.id)) {
                 long topeGmf = naturaleza.topeGmfCent(PoliticaCuentas.uvt(this, hoy).pesos);
-                long acumulado = Registro.acumuladoGmfLocal(this, hoy);
+                long acumulado = Registro.acumuladoGmfTitular(this, hoy, cuenta.id);
                 if (acumulado * 100d / topeGmf >= NaturalezaCuenta.PORCENTAJE_ALERTA_GMF_350)
                     texto(resumen, "Cupo restante de 350 UVT · "
                         + saldoVisible(Math.max(0, topeGmf - acumulado), CatalogoLocal.COP), 14, cristal.ambar, true);
@@ -2691,6 +2661,7 @@ public final class Inicio extends Activity {
         if (cuenta.activa && !cuenta.credito) enlaceAjustes(bolsillos, "Crear bolsillo", null, () -> editarBolsillo(cuenta, null));
 
         LinearLayout ajustesCuenta = grupoAjustes(ficha, "Ajustes de la cuenta");
+        enlaceAjustes(ajustesCuenta, "Titularidad", titular.etiqueta(), () -> editarTitular(cuenta, titular));
         enlaceAjustes(ajustesCuenta, "Saldo de apertura", cuenta.inicio,
             () -> editarSaldoCuenta(cuenta));
         if (cuenta.activa && CatalogoLocal.permiteCambiarProducto(this, cuenta.id)) {
@@ -2707,7 +2678,7 @@ public final class Inicio extends Activity {
             }
         }
         if (cuenta.activa && PoliticaCuentas.admiteMarca350(naturaleza)) {
-            boolean marcada = PoliticaCuentas.marcasOrdinarias(this, hoy).contains(cuenta.id);
+            boolean marcada = PoliticaCuentas.marcasDelTitular(this, hoy, cuenta.id).contains(cuenta.id);
             enlaceAjustes(ajustesCuenta, "Exención estimada de 4×1000", marcada ? "Marcada · 350 UVT" : "Gravada desde el primer peso",
                 () -> marcarExentaDesdeCuenta(cuenta, marcada));
         }
@@ -2947,13 +2918,51 @@ public final class Inicio extends Activity {
             }).show();
     }
 
+    private final class SelectorTitular {
+        private final Spinner tipo;
+        private final EditText nombre;
+
+        SelectorTitular(LinearLayout ficha, PoliticaCuentas.Titular anterior) {
+            tipo = selector(ficha, "Titularidad", Arrays.asList("Cuenta propia", "Cuenta de otra persona"),
+                anterior != null && anterior.externa() ? 1 : 0);
+            nombre = campo(ficha, "Nombre del titular (opcional)", anterior == null ? "" : anterior.nombre, false);
+            nombre.setSingleLine();
+            nombre.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+            Runnable mostrar = () -> nombre.setVisibility(externa() ? View.VISIBLE : View.GONE);
+            alSeleccionar(tipo, mostrar);
+            mostrar.run();
+        }
+
+        boolean externa() { return tipo.getSelectedItemPosition() == 1; }
+        String nombre() { return nombre.getText().toString(); }
+    }
+
+    private void editarTitular(CuentasLocales.Saldo cuenta, PoliticaCuentas.Titular titular) {
+        LinearLayout ficha = campos();
+        SelectorTitular selector = new SelectorTitular(ficha, titular);
+        texto(ficha, "El cambio aplica desde hoy. La cuenta requerirá una nueva marca si cambia de titular.",
+            14, cristal.gris, false);
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Titularidad").setView(envolver(ficha))
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                PoliticaCuentas.asignarTitular(this, cuenta.id, selector.externa(), selector.nombre());
+                dialogo.dismiss();
+                detalleCuenta(cuenta.id);
+            } catch (IllegalArgumentException error) {
+                avisoModal("Revisa la titularidad", error.getMessage());
+            }
+        });
+    }
+
     private void marcarExentaDesdeCuenta(CuentasLocales.Saldo cuenta, boolean marcada) {
         new DialogoPrivado().setTitle(marcada ? "Quitar marca de exención" : "Marcar cuenta exenta")
             .setMessage(marcada ? "Las salidas nuevas de esta cuenta se estimarán con GMF desde el primer peso."
-                : "La app usará esta cuenta para la estimación de 350 UVT y reemplazará la marca anterior.")
+                : "Se trasladará a esta cuenta la marca de 350 UVT de su titular, si ya tiene una. Los demás titulares conservan sus marcas.")
             .setNegativeButton("Cancelar", null).setPositiveButton("Confirmar", (d, w) -> {
                 try {
-                    PoliticaCuentas.cambiarMarca(this, marcada ? null : cuenta.id);
+                    if (marcada) PoliticaCuentas.quitarMarca(this, cuenta.id);
+                    else PoliticaCuentas.cambiarMarca(this, cuenta.id);
                     detalleCuenta(cuenta.id);
                 } catch (IllegalArgumentException error) {
                     avisoModal("Revisa la cuenta", error.getMessage());
@@ -3469,8 +3478,6 @@ public final class Inicio extends Activity {
         enlaceAjustes(preferencias, "Notificaciones", null, this::notificaciones);
         enlaceAjustes(preferencias, "Reglas de avisos", null, this::verAlias);
         enlaceAjustes(preferencias, "Probar un aviso", null, this::probarAviso);
-        enlaceAjustes(preferencias, "Gemini para comprobantes",
-            ComprobantesIA.configurada(this) ? "Clave configurada" : "Opcional", this::ajustarComprobantesIA);
         enlaceAjustes(preferencias, "Privacidad visual", null, this::ajustarPrivacidad);
 
         LinearLayout acerca = grupoAjustes(ficha, "Sobre Mi Dinero");
@@ -3481,31 +3488,35 @@ public final class Inicio extends Activity {
     }
 
     private void opcionesActualizaciones() {
-        String fuente = Actualizaciones.fuente(this);
+        android.content.SharedPreferences datos = Actualizaciones.datos(this);
         LinearLayout ficha = campos();
-        texto(ficha, "Canal Review", 16, cristal.tinta, true);
-        CheckBox auto = new CheckBox(this);
-        auto.setText("Buscar automáticamente cuando haya conexión");
-        auto.setChecked(Actualizaciones.datos(this).getBoolean("consultar_auto", false));
-        auto.setOnCheckedChangeListener((v, marcada) -> {
-            Actualizaciones.datos(this).edit().putBoolean("consultar_auto", marcada).apply();
-            Actualizaciones.programar(this);
-        });
-        ficha.addView(auto);
-        AlertDialog.Builder ventana = new DialogoPrivado().setTitle("Actualizaciones").setView(envolver(ficha))
-            .setNegativeButton("Cerrar", null)
-            .setNeutralButton("Configurar fuente", (d, w) -> configurarActualizaciones(fuente));
-        if (!fuente.isEmpty()) ventana.setPositiveButton("Buscar ahora", (d, w) -> buscarActualizacion(fuente));
-        ventana.show();
+        CheckBox automaticas = new CheckBox(this);
+        automaticas.setText("Comprobar al abrir si hay conexión");
+        automaticas.setChecked(datos.getBoolean("consultar_auto", false));
+        ficha.addView(automaticas);
+        CheckBox estables = new CheckBox(this);
+        boolean esReview = getPackageName().endsWith(".prueba");
+        estables.setText("Solo versiones estables");
+        estables.setChecked(datos.getBoolean("solo_estables", false));
+        if (esReview) ficha.addView(estables);
+        texto(ficha, "La comprobación se realiza al abrir la app. Si hay una versión disponible, podrás elegir qué hacer.",
+            14, cristal.gris, false);
+        new DialogoPrivado().setTitle("Actualizaciones").setView(envolver(ficha))
+            .setNeutralButton("Configurar fuente", (d, w) -> configurarActualizaciones())
+            .setNegativeButton("Cerrar", null).setPositiveButton("Guardar", (d, w) -> datos.edit()
+                .putBoolean("consultar_auto", automaticas.isChecked())
+                .putBoolean("solo_estables", esReview && estables.isChecked())
+                .remove("ultima_apertura").apply()).show();
     }
 
-    private void configurarActualizaciones(String fuente) {
+    private void configurarActualizaciones() {
+        android.content.SharedPreferences datos = Actualizaciones.datos(this);
         EditText campo = new EditText(this);
         campo.setSingleLine();
         campo.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         campo.setHint("Vacío para usar el canal oficial");
-        campo.setText(fuente);
-        AlertDialog ventana = dialogo("Fuente de actualizaciones", campo)
+        campo.setText(datos.getString("fuente", ""));
+        AlertDialog ventana = dialogo("Fuente de actualizaciones de esta edición", campo)
             .setPositiveButton("Guardar", null).show();
         ventana.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String nueva = campo.getText().toString().trim();
@@ -3515,48 +3526,64 @@ public final class Inicio extends Activity {
                 campo.setError("Escribe una dirección HTTPS válida");
                 return;
             }
-            android.content.SharedPreferences.Editor cambio = Actualizaciones.datos(this).edit();
+            android.content.SharedPreferences.Editor cambio = datos.edit();
             if (nueva.isEmpty()) cambio.remove("fuente"); else cambio.putString("fuente", nueva);
-            cambio.remove("avisada").remove("ultima_apertura").apply();
-            boolean programada = Actualizaciones.programar(this);
+            cambio.remove("ultima_apertura").apply();
             ventana.dismiss();
-            if (!programada && !Actualizaciones.fuente(this).isEmpty()) {
-                avisoModal("Avisos pendientes", "Puedes consultar actualizaciones manualmente desde Ajustes.");
-            } else if (!nueva.isEmpty() && Build.VERSION.SDK_INT >= 33
-                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
-            }
         });
     }
 
-    private void buscarActualizacion(String fuente) {
-        new Thread(() -> {
-            try {
-                Actualizaciones.Version version = Actualizaciones.consultar(getApplicationContext(), fuente);
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (version == null) {
-                        avisoModal("Estás al día", "Tu edición ya tiene la última versión publicada.");
-                    } else {
-                        new DialogoPrivado().setTitle("Versión " + version.nombre + " disponible")
-                            .setNegativeButton("Cerrar", null)
-                            .setPositiveButton("Abrir descarga", (d, w) -> {
-                                try {
-                                    startActivity(Actualizaciones.abrir(version));
-                                } catch (android.content.ActivityNotFoundException error) {
-                                    avisoModal("No se pudo abrir", "Necesitas un navegador para abrir la descarga.");
-                                }
-                            }).show();
-                    }
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
-                        avisoModal("No se pudo consultar", "Revisa tu conexión y la fuente de esta edición.");
-                    }
-                });
-            }
-        }, "MiDinero-buscar-version").start();
+    @Override public void onWindowFocusChanged(boolean activo) {
+        super.onWindowFocusChanged(activo);
+        if (activo && actualizacionPendiente != null)
+            getWindow().getDecorView().post(this::mostrarActualizacionPendiente);
+    }
+
+    private void mostrarActualizacionPendiente() {
+        if (actualizacionPendiente == null || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+        Actualizaciones.Version version = actualizacionPendiente;
+        actualizacionPendiente = null;
+        if (Actualizaciones.datos(this).getBoolean("consultar_auto", false)
+                && Actualizaciones.canal(this).equals(version.canal)) mostrarActualizacion(version);
+    }
+
+    private void mostrarActualizacion(Actualizaciones.Version version) {
+        if (!getPackageName().equals(version.paquete)) {
+            elegirAccionActualizacion(version, "Estable se instala como una app independiente de Review.");
+        } else elegirAccionActualizacion(version, null);
+    }
+
+    private void elegirAccionActualizacion(Actualizaciones.Version version, String detalle) {
+        LinearLayout ficha = campos();
+        if (detalle != null) texto(ficha, detalle, 14, cristal.gris, false);
+        android.content.SharedPreferences datos = Actualizaciones.datos(this);
+        AlertDialog ventana = new DialogoPrivado().setTitle("Versión " + version.nombre + " disponible")
+            .setView(envolver(ficha)).setNegativeButton("Cerrar", null).create();
+        String[] botones = {"Actualizar", "Saltar esta versión", "Solo versiones estables", "Deshabilitar"};
+        for (int i = 0; i < botones.length; i++) {
+            int accion = i;
+            accionPagina(ficha, botones[i], i == 0, () -> {
+                ventana.dismiss();
+                switch (accion) {
+                    case 0:
+                        try {
+                            startActivity(Actualizaciones.abrir(version));
+                        } catch (android.content.ActivityNotFoundException error) {
+                            avisoModal("Descarga", "Necesitas un navegador para abrir el enlace.");
+                        }
+                        break;
+                    case 1:
+                        datos.edit().putLong("saltar_" + version.canal, version.codigo).apply();
+                        break;
+                    case 2:
+                        datos.edit().putBoolean("solo_estables", true).remove("ultima_apertura").apply();
+                        break;
+                    default:
+                        datos.edit().putBoolean("consultar_auto", false).apply();
+                }
+            });
+        }
+        ventana.show();
     }
 
     private String resumenRespaldoEnAjustes() {
@@ -3586,11 +3613,14 @@ public final class Inicio extends Activity {
                         .setType("*/*");
                     startActivityForResult(intent, REQ_RESTAURAR_SQLITE);
                 } else if (i == 2) {
-                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("text/csv")
-                        .putExtra(Intent.EXTRA_TITLE, "MiDinero-" + fecha + ".csv");
-                    startActivityForResult(intent, REQ_EXPORTAR_CSV);
+                    String nombre = "MiDinero-" + fecha + ".csv";
+                    new DialogoPrivado().setTitle("Exportar movimientos CSV")
+                        .setNegativeButton("Cancelar", null)
+                        .setNeutralButton("Subir a Drive / Compartir",
+                            (x, w) -> compartirExportacion(nombre, "text/csv", null, null))
+                        .setPositiveButton("Guardar en teléfono", (x, w) -> startActivityForResult(
+                            new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("text/csv").putExtra(Intent.EXTRA_TITLE, nombre), REQ_EXPORTAR_CSV)).show();
                 } else opcionesRespaldoSemanal();
             }).setNegativeButton("Cerrar", null).show();
     }
@@ -3621,9 +3651,10 @@ public final class Inicio extends Activity {
                 Context app = getApplicationContext();
                 java.io.File archivo = RespaldoFileProvider.preparar(app, nombre);
                 try {
-                    if (mes == null) Respaldo.prepararSqlite(app, archivo);
+                    if ("application/octet-stream".equals(mime)) Respaldo.prepararSqlite(app, archivo);
                     else try (java.io.FileOutputStream destino = new java.io.FileOutputStream(archivo)) {
-                        ResumenPdf.escribir(app, mes, moneda, destino);
+                        if ("text/csv".equals(mime)) Respaldo.escribirCsv(destino, Registro.lista(app));
+                        else ResumenPdf.escribir(app, mes, moneda, destino);
                     }
                 } catch (IOException | RuntimeException error) {
                     archivo.delete();
@@ -3742,6 +3773,8 @@ public final class Inicio extends Activity {
         caja.addView(especial);
         EditText otraEntidad = campo(especial, "Nombre de la entidad", sugerida, false);
         EditText otroTipo = campo(especial, "Tipo de cuenta o producto", "", false);
+        SelectorTitular selectorTitular = new SelectorTitular(caja,
+            anterior == null ? null : PoliticaCuentas.titular(this, anterior.id));
         String alias = anterior == null ? "" : CatalogoLocal.aliasCuenta(this, anterior.id);
         EditText nombre = campo(caja, "Nombre de la cuenta", alias, false);
         EditText moneda = campo(caja, "Moneda, ej. COP", anterior == null ? CatalogoLocal.COP : anterior.moneda, false);
@@ -3756,7 +3789,7 @@ public final class Inicio extends Activity {
         EditText cupo = campo(caja, "Cupo total de crédito (opcional)",
             anterior == null || anterior.limite == null || !anterior.credito ? "" : valorEditable(anterior.limite), true);
         CheckBox exenta = new CheckBox(this);
-        exenta.setText("Marcar como única cuenta exenta en Mi Dinero (350 UVT)");
+        exenta.setText("Marcar como cuenta exenta de este titular (350 UVT)");
         caja.addView(exenta);
         TextView explicacion = texto(caja, "", 14, cristal.gris, false);
         boolean mayor = PoliticaCuentas.esMayorDeEdad(this);
@@ -3781,7 +3814,7 @@ public final class Inicio extends Activity {
             else if (naturaleza == NaturalezaCuenta.DEPOSITO_BAJO_MONTO)
                 explicacion.setText("Estimación de exención de 65 UVT al mes y aviso del tope operativo de 210,50 UVT.");
             else if (marca) explicacion.setText(exenta.isChecked()
-                ? "Usa la exención estimada de 350 UVT en esta cuenta. Reemplaza la marca anterior."
+                ? "Usa la exención estimada de 350 UVT. Reemplaza la marca anterior de este titular."
                 : "GMF estimado desde el primer peso retirado. Marca la casilla si corresponde a tu cuenta exenta.");
             else explicacion.setText("");
         };
@@ -3887,7 +3920,8 @@ public final class Inicio extends Activity {
                 CatalogoLocal.guardarCuenta(this, anterior == null ? null : anterior.id,
                     otro == null ? null : otro.id, otraEntidad.getText().toString(), tipoEscrito,
                     nombre.getText().toString(), moneda.getText().toString(), naturaleza, e.id, credito,
-                    limite, exenta.getVisibility() == View.VISIBLE && exenta.isChecked());
+                    limite, exenta.getVisibility() == View.VISIBLE && exenta.isChecked(),
+                    selectorTitular.externa(), selectorTitular.nombre());
                 dialogo.dismiss();
                 if (anterior == null) mostrarCuentas();
                 else detalleCuenta(anterior.id);
@@ -3918,10 +3952,10 @@ public final class Inicio extends Activity {
         texto(ficha, "Depósito de bajo monto", 16, cristal.tinta, true);
         texto(ficha, "Tope operativo de 210,50 UVT · " + tributoVisible(NaturalezaCuenta.topeOperativoCent(uvt.pesos)),
             14, cristal.gris, false);
-        texto(ficha, "Exención de 65 UVT por depósito · "
+        texto(ficha, "Exención estimada de 65 UVT por titular · "
             + tributoVisible(NaturalezaCuenta.DEPOSITO_BAJO_MONTO.topeGmfCent(uvt.pesos)), 14, cristal.gris, false);
-        texto(ficha, "Cuenta exenta marcada · 350 UVT", 16, cristal.tinta, true);
-        Button elegir = accion("Elegir cuenta exenta", true, () -> {});
+        texto(ficha, "Cuenta propia exenta · 350 UVT", 16, cristal.tinta, true);
+        Button elegir = accion("Elegir cuenta propia exenta", true, () -> {});
         ficha.addView(elegir);
         java.util.Set<String> marcadas = PoliticaCuentas.marcasOrdinarias(this, hoy);
         if (marcadas.size() > 1) {
@@ -3941,6 +3975,7 @@ public final class Inicio extends Activity {
         }
         texto(ficha, "La exención de 65 UVT aplica a personas naturales que cumplan las condiciones. "
             + "Consulta con tu entidad cuál depósito califica si tienes más de uno.", 13, cristal.gris, false);
+        texto(ficha, "Las cuentas de terceros se marcan desde el detalle de cada cuenta.", 13, cristal.gris, false);
         texto(ficha, "El selector de 350 UVT configura la estimación local. "
             + "Confirma con tu entidad cómo aplica el beneficio.", 13, cristal.gris, false);
         AlertDialog dialogo = new DialogoPrivado().setTitle("4×1000 y UVT").setView(envolver(ficha))
@@ -3962,7 +3997,8 @@ public final class Inicio extends Activity {
     private void elegirCuentasGmf() {
         LocalDate hoy = LocalDate.now(Registro.BOGOTA);
         ArrayList<Registro.Opcion> cuentas = Registro.cuentas(this);
-        cuentas.removeIf(c -> !PoliticaCuentas.admiteMarca350(PoliticaCuentas.naturaleza(this, c.id, hoy)));
+        cuentas.removeIf(c -> PoliticaCuentas.titular(this, c.id).externa()
+            || !PoliticaCuentas.admiteMarca350(PoliticaCuentas.naturaleza(this, c.id, hoy)));
         cuentas.add(0, new Registro.Opcion(null, "Ninguna cuenta marcada"));
         java.util.Set<String> actuales = PoliticaCuentas.marcasOrdinarias(this, hoy);
         int inicial = actuales.isEmpty() ? 0 : -1;

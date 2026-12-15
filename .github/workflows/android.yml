@@ -1,4 +1,4 @@
-name: Android Review
+name: Mi Dinero Android
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publicar:
-        description: Publicar la versión firmada en el canal público
+        description: Publicar ambas ediciones firmadas en el canal público
         type: boolean
         default: false
 
@@ -27,7 +27,7 @@ jobs:
       - name: Compilar ambas ediciones y ejecutar las pruebas de escritorio
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
-          bash gradlew --no-daemon assembleReviewRelease assembleEstableDebug
+          bash gradlew --no-daemon assembleReviewRelease assembleEstableRelease
           export PYTHONDONTWRITEBYTECODE=1
           python -m unittest discover -s database/tests -v
           json="$RUNNER_TEMP/json.jar"
@@ -38,42 +38,55 @@ jobs:
           for archivo in database/tests/Prueba*.java; do
             java -cp "$RUNNER_TEMP/pruebas:$classpath" "co.registro.movimientos.$(basename "$archivo" .java)"
           done
-      - name: Preparar código y firmar Review
+      - name: Preparar y verificar los APK
         env:
+          PUBLICAR: ${{ inputs.publicar || false }}
           REVIEW_KEYSTORE_BASE64: ${{ secrets.REVIEW_KEYSTORE_BASE64 }}
           REVIEW_STORE_PASSWORD: ${{ secrets.REVIEW_STORE_PASSWORD }}
           REVIEW_KEY_ALIAS: ${{ secrets.REVIEW_KEY_ALIAS }}
           REVIEW_KEY_PASSWORD: ${{ secrets.REVIEW_KEY_PASSWORD }}
+          REVIEW_CERT_SHA256: 97671f8c912216ddf6330159d2fcd502073de618d43d191928272a87ed0d168b
+          ESTABLE_KEYSTORE_BASE64: ${{ secrets.ESTABLE_KEYSTORE_BASE64 }}
+          ESTABLE_STORE_PASSWORD: ${{ secrets.ESTABLE_STORE_PASSWORD }}
+          ESTABLE_KEY_ALIAS: ${{ secrets.ESTABLE_KEY_ALIAS }}
+          ESTABLE_KEY_PASSWORD: ${{ secrets.ESTABLE_KEY_PASSWORD }}
+          ESTABLE_CERT_SHA256: ${{ secrets.ESTABLE_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          umask 077
+          bin="$ANDROID_HOME/build-tools/35.0.0"
           v=$(jq -r .version distribucion/review.json)
           mkdir entrega
-          git archive -o "entrega/MiDinero-$v-review-codigo.zip" HEAD
-          if [ -z "$REVIEW_KEYSTORE_BASE64" ]; then
-            if [ "${{ inputs.publicar }}" = true ]; then
-              echo 'Falta la clave de firma de Review en los secretos de Actions' >&2
-              exit 1
+          git archive -o "entrega/MiDinero-$v-codigo.zip" HEAD
+          trap 'rm -f "$RUNNER_TEMP/estable.p12" "$RUNNER_TEMP/review.p12"' EXIT
+          for canal in estable review; do
+            prefijo=${canal^^}
+            clave="${prefijo}_KEYSTORE_BASE64"
+            alias="${prefijo}_KEY_ALIAS"
+            huella="${prefijo}_CERT_SHA256"
+            apk="entrega/MiDinero-$v-$canal"
+            "$bin/zipalign" -P 16 -f 4 build/outputs/apk/"$canal"/release/*-unsigned.apk "$apk-sin-firma.apk"
+            if [ -z "${!clave}" ] || [ -z "${!huella}" ]; then
+              if [ "$PUBLICAR" = true ]; then
+                echo "Falta la firma histórica de $canal" >&2
+                exit 1
+              fi
+              continue
             fi
-            exit 0
-          fi
-          trap 'rm -f "$RUNNER_TEMP/review.p12"' EXIT
-          printf '%s' "$REVIEW_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/review.p12"
-          bin="$ANDROID_HOME/build-tools/35.0.0"
-          apk="entrega/MiDinero-$v-review.apk"
-          "$bin/zipalign" -P 16 -f 4 build/outputs/apk/review/release/*-unsigned.apk "$RUNNER_TEMP/review-alineado.apk"
-          "$bin/apksigner" sign --ks "$RUNNER_TEMP/review.p12" --ks-key-alias "$REVIEW_KEY_ALIAS" \
-            --ks-pass env:REVIEW_STORE_PASSWORD --key-pass env:REVIEW_KEY_PASSWORD --out "$apk" "$RUNNER_TEMP/review-alineado.apk"
-          certificado=$("$bin/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest/ {print $NF; exit}')
-          test "$certificado" = 97671f8c912216ddf6330159d2fcd502073de618d43d191928272a87ed0d168b
-          cp distribucion/review.json entrega/review.json
+            printf '%s' "${!clave}" | base64 --decode > "$RUNNER_TEMP/$canal.p12"
+            "$bin/apksigner" sign --ks "$RUNNER_TEMP/$canal.p12" --ks-key-alias "${!alias}" \
+              --ks-pass "env:${prefijo}_STORE_PASSWORD" --key-pass "env:${prefijo}_KEY_PASSWORD" \
+              --out "$apk.apk" "$apk-sin-firma.apk"
+            certificado=$("$bin/apksigner" verify --min-sdk-version 29 --print-certs "$apk.apk" | awk '/certificate SHA-256 digest/ {print $NF; exit}')
+            test "$certificado" = "${!huella}"
+            rm "$apk-sin-firma.apk"
+            cp "distribucion/$canal.json" "entrega/$canal.json"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: MiDinero-Review
-          path: |
-            entrega/*.apk
-            entrega/*.zip
-            entrega/review.json
-      - name: Publicar APK e índice de actualización
+          name: MiDinero
+          path: entrega/
+      - name: Publicar APK e índices de actualización
         if: github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.REVIEW_RELEASE_TOKEN }}
@@ -82,16 +95,19 @@ jobs:
           repo=DavidBurban/MiDinero-actualizaciones
           test "$(gh repo view "$repo" --json visibility -q .visibility)" = PUBLIC
           v=$(jq -r .version entrega/review.json)
-          apk="entrega/MiDinero-$v-review.apk"
           tag="v$v"
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$repo" --draft --title "Mi Dinero Review $v" --notes "Instalable firmado para el canal Review."
+            gh release create "$tag" --repo "$repo" --draft --title "Mi Dinero $v" --notes "Instalables firmados para Estable y Review."
           fi
-          gh release upload "$tag" --repo "$repo" "$apk" entrega/review.json --clobber
+          gh release upload "$tag" --repo "$repo" \
+            "entrega/MiDinero-$v-estable.apk" "entrega/MiDinero-$v-review.apk" \
+            entrega/estable.json entrega/review.json --clobber
           gh release edit "$tag" --repo "$repo" --draft=false --latest
-          sha=$(gh api "repos/$repo/contents/review.json" --jq .sha 2>/dev/null || true)
-          noticia=$(base64 -w0 entrega/review.json)
-          anterior=()
-          if [ -n "$sha" ]; then anterior=(-f "sha=$sha"); fi
-          gh api --method PUT "repos/$repo/contents/review.json" -f branch=main \
-            -f "message=Actualizar canal Review a $v" -f "content=$noticia" "${anterior[@]}"
+          for canal in estable review; do
+            sha=$(gh api "repos/$repo/contents/$canal.json" --jq .sha 2>/dev/null || true)
+            noticia=$(base64 -w0 "entrega/$canal.json")
+            anterior=()
+            if [ -n "$sha" ]; then anterior=(-f "sha=$sha"); fi
+            gh api --method PUT "repos/$repo/contents/$canal.json" -f branch=main \
+              -f "message=Actualizar canal $canal a $v" -f "content=$noticia" "${anterior[@]}"
+          done

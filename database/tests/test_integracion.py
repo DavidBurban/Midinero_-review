@@ -15,6 +15,13 @@ def consulta(nombre):
     return "".join(json.loads(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"', expresion))
 
 
+def aplicar(db, archivo):
+    if archivo.name.startswith("013_") and not any(
+            columna[1] == "nombre_titular" for columna in db.execute("PRAGMA table_info(cuentas)")):
+        db.execute("ALTER TABLE cuentas ADD COLUMN nombre_titular TEXT NOT NULL DEFAULT ''")
+    db.executescript(archivo.read_text())
+
+
 class IntegracionEscritorio(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -22,7 +29,7 @@ class IntegracionEscritorio(unittest.TestCase):
         self.db.execute("PRAGMA foreign_keys=ON")
         for _ in range(2):
             for sql in MIGRACIONES:
-                self.db.executescript(sql.read_text())
+                aplicar(self.db, sql)
         self.db.execute("PRAGMA application_id=1296904248")
         self.db.execute(f"PRAGMA user_version={len(MIGRACIONES)}")
 
@@ -36,6 +43,64 @@ class IntegracionEscritorio(unittest.TestCase):
                VALUES (?,?,?,1,?,?,?,?,?,?,?)""",
             (id_, tipo, fecha, monto, origen, destino, "mercado", estado, transferencia, eliminado),
         )
+
+    def test_013_reconoce_vigencia_y_fija_titular_del_debito(self):
+        propia = "catalogo_bancolombia_ahorros"
+        madre = "catalogo_bancolombia_corriente"
+        pareja = "catalogo_bold_ordinario"
+        dia = "2026-11-03"
+        for cuenta, titular in ((propia, ""), (madre, "persona:mama"), (pareja, "persona:pareja")):
+            self.db.execute("INSERT INTO titularidad_cuenta VALUES (?, ?, ?)", (cuenta, dia, titular))
+            self.db.execute("INSERT INTO gmf_cuentas_350 VALUES (?, ?, NULL)", (cuenta, dia))
+        for i, cuenta in enumerate((propia, madre, pareja), 1):
+            self.db.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,cuenta_origen_id,estado)
+                             VALUES (?,'gasto',?,1,?,?,'completo')""", (str(i), dia, 1000 * i, cuenta))
+        self.db.execute("UPDATE titularidad_cuenta SET titular_clave='' WHERE cuenta_id=?", (madre,))
+        aplicar(self.db, MIGRACIONES[-1])
+        sql = self.sql_debitos("acumuladoGmfLocal")
+        for i, titular in enumerate(("", "persona:mama", "persona:pareja"), 1):
+            self.assertEqual(self.db.execute(sql, ("2026-11-01", dia, "", titular)).fetchone(), (1000 * i,))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_65_independiente_por_titular_y_tope_operativo_por_cuenta(self):
+        propia = "catalogo_nequi_bajo"
+        otra_propia = "catalogo_bold_bajo"
+        madre = "cuenta_baja_madre"
+        dia = "2026-11-03"
+        self.db.execute("INSERT INTO cuentas(id,tipo_id,nombre) SELECT ?,tipo_id,'Cuenta de Mamá' FROM cuentas WHERE id=?",
+                        (madre, propia))
+        self.db.execute("INSERT INTO naturalezas_cuenta VALUES (?, ?, 'DEPOSITO_BAJO_MONTO')", (madre, dia))
+        self.db.execute("INSERT INTO titularidad_cuenta VALUES (?, ?, 'persona:mama')", (madre, dia))
+        for i, cuenta in enumerate((propia, otra_propia, madre), 1):
+            self.db.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,cuenta_origen_id,estado)
+                             VALUES (?,'gasto',?,1,?,?,'parcial')""", (str(i), dia, 100 * i, cuenta))
+            self.db.execute("UPDATE movimientos SET estado='completo' WHERE id=?", (str(i),))
+        ultimos = ("2026-11-01", dia, "", "")
+        consulta_titular = self.sql_debitos("debitosBajoMonto", por_titular=True)
+        self.assertEqual(self.db.execute(consulta_titular, ("", *ultimos)).fetchone(), (300,))
+        self.assertEqual(self.db.execute(consulta_titular, ("persona:mama", *ultimos)).fetchone(), (300,))
+        self.assertEqual(self.db.execute(self.sql_debitos("debitosBajoMonto"),
+                                         (propia, *ultimos)).fetchone(), (100,))
+
+    def test_promocion_estable_4_a_13_conserva_datos(self):
+        with sqlite3.connect(":memory:") as anterior:
+            anterior.execute("PRAGMA foreign_keys=ON")
+            congeladas = sorted((ROOT / "src/estable/congelado/database/migrations").glob("*.sql"))
+            self.assertEqual(len(congeladas), 4)
+            for archivo in congeladas:
+                aplicar(anterior, archivo)
+            anterior.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,cuenta_origen_id,motivo,estado)
+                              VALUES('legado','gasto','2026-11-03',1,240500,'catalogo_nequi_bajo','Taxi','completo')""")
+            anterior.execute("INSERT INTO preferencias VALUES ('mia', 'valor histórico')")
+            for archivo in MIGRACIONES[4:]:
+                aplicar(anterior, archivo)
+            self.assertEqual(anterior.execute("SELECT motivo,monto_cent FROM movimientos WHERE id='legado'").fetchone(),
+                             ("Taxi", 240500))
+            self.assertEqual(anterior.execute("SELECT titular_clave FROM titularidad_movimiento_gmf").fetchall(), [("",)])
+            self.assertEqual(anterior.execute("SELECT valor FROM preferencias WHERE clave='mia'").fetchone(),
+                             ("valor histórico",))
+            self.assertEqual(anterior.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(anterior.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_migracion_011_conserva_movimientos_y_alcancias(self):
         self.movimiento("historico", "gasto", 12000)
@@ -164,11 +229,14 @@ class IntegracionEscritorio(unittest.TestCase):
             self.assertEqual(copia.execute("SELECT monto_cent FROM apuntes_de_cuenta WHERE cuenta_id=?", (cuenta,)).fetchone(), (50000,))
             self.assertEqual(copia.execute("SELECT monto_cent FROM bolsillos_cuenta").fetchone(), (30000,))
 
-    def sql_debitos(self, metodo):
+    def sql_debitos(self, metodo, *, por_titular=False):
         expresion = JAVA.split("private static long " + metodo + "(", 1)[1].split("String sql =", 1)[1].split(";", 1)[0]
         politica = (ROOT / "src/main/java/co/registro/movimientos/PoliticaCuentas.java").read_text()
-        naturaleza = politica.split("String NATURALEZA_EN_FECHA =", 1)[1].split(";", 1)[0]
-        expresion = expresion.replace("PoliticaCuentas.NATURALEZA_EN_FECHA", naturaleza)
+        expresion = expresion.replace('(porTitular ? PoliticaCuentas.TITULAR_DEBITO : "m.cuenta_origen_id")',
+                                      "PoliticaCuentas.TITULAR_DEBITO" if por_titular else '"m.cuenta_origen_id"')
+        for constante in ("NATURALEZA_EN_FECHA", "TITULAR_DEBITO"):
+            valor = politica.split("String " + constante + " =", 1)[1].split(";", 1)[0]
+            expresion = expresion.replace("PoliticaCuentas." + constante, valor)
         return "".join(json.loads(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"', expresion))
 
     def test_gmf_local_suma_debitos_marcados_del_mes_hasta_la_fecha(self):
@@ -183,8 +251,8 @@ class IntegracionEscritorio(unittest.TestCase):
         self.movimiento("moneda", "gasto", 60, fecha="2026-11-05")
         self.db.execute("INSERT INTO monedas_movimientos VALUES ('moneda','USD')")
         sql = self.sql_debitos("acumuladoGmfLocal")
-        self.assertEqual(self.db.execute(sql, ("2026-11-01", "2026-11-05", "")).fetchone(), (110,))
-        self.assertEqual(self.db.execute(sql, ("2026-11-01", "2026-11-05", "traslado")).fetchone(), (10,))
+        self.assertEqual(self.db.execute(sql, ("2026-11-01", "2026-11-05", "", "")).fetchone(), (110,))
+        self.assertEqual(self.db.execute(sql, ("2026-11-01", "2026-11-05", "traslado", "")).fetchone(), (10,))
 
     def test_cambiar_exenta_en_el_mismo_dia_conserva_debitos_del_snapshot(self):
         cuenta = "catalogo_bancolombia_ahorros"
@@ -195,7 +263,7 @@ class IntegracionEscritorio(unittest.TestCase):
             (movimiento_id,anio,uvt_cent,tope_cent,base,estado,impuesto_cent,es_estimacion)
             VALUES('confirmado',2026,5237400,1833090000,'exceso','exento',0,1)""")
         self.assertEqual(self.db.execute(self.sql_debitos("acumuladoGmfLocal"),
-                                         ("2026-11-01", "2026-11-03", "")).fetchone(), (10000,))
+                                         ("2026-11-01", "2026-11-03", "", "")).fetchone(), (10000,))
 
     def test_cupo_bajo_monto_es_independiente_y_excluye_ingresos_ajustes_y_pendientes(self):
         cuenta = "catalogo_nequi_bajo"
@@ -210,7 +278,7 @@ class IntegracionEscritorio(unittest.TestCase):
         self.movimiento("otra", "gasto", 2000, fecha="2026-11-03")
         self.db.execute("UPDATE movimientos SET cuenta_origen_id='catalogo_bold_bajo' WHERE id='otra'")
         self.assertEqual(self.db.execute(self.sql_debitos("acumuladoGmfLocal"),
-                                         ("2026-11-01", "2026-11-03", "")).fetchone(), (0,))
+                                         ("2026-11-01", "2026-11-03", "", "")).fetchone(), (0,))
         sql = self.sql_debitos("debitosBajoMonto")
         self.assertEqual(self.db.execute(sql, (cuenta, "2026-11-01", "2026-11-03", "", "")).fetchone(), (35500,))
         self.assertEqual(self.db.execute(sql, (cuenta, "2026-11-01", "2026-11-03", "traslado", "traslado")).fetchone(), (0,))
@@ -225,7 +293,7 @@ class IntegracionEscritorio(unittest.TestCase):
         self.assertEqual(self.db.execute(self.sql_debitos("debitosBajoMonto"),
                                          (cuenta, "2026-11-01", "2026-11-04", "", "")).fetchone(), (3000,))
         self.assertEqual(self.db.execute(self.sql_debitos("acumuladoGmfLocal"),
-                                         ("2026-11-01", "2026-11-04", "")).fetchone(), (4500,))
+                                         ("2026-11-01", "2026-11-04", "", "")).fetchone(), (4500,))
 
     def test_migracion_009_conserva_snapshot_y_ambas_marcas_anteriores(self):
         with sqlite3.connect(":memory:") as anterior:
@@ -299,7 +367,7 @@ class IntegracionEscritorio(unittest.TestCase):
             self.db.execute("UPDATE movimientos SET cuenta_origen_id=? WHERE id=?", (cuenta,id_))
             self.db.execute("INSERT INTO gmf_cuentas_350 VALUES (?, '2026-11-01', NULL)", (cuenta,))
         self.assertEqual(self.db.execute(self.sql_debitos("acumuladoGmfLocal"),
-                                         ("2026-11-01","2026-11-03","")).fetchone(), (300,))
+                                         ("2026-11-01","2026-11-03","","")).fetchone(), (300,))
 
     def test_conciliacion_cambia_el_saldo_y_no_el_presupuesto(self):
         self.movimiento("gasto", "gasto", 30000)

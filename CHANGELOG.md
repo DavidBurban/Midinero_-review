@@ -1,5 +1,21 @@
 # Historial de Mi Dinero
 
+## Estable y Review 1.7.10 · código 36
+
+### Añadido
+- Titular opcional en cuentas y marca visible en su detalle. Cupos estimados de 350 UVT y 65 UVT independientes por titular.
+- Migración SQLite 13 que conserva las filas existentes y registra el titular de cada débito confirmado para mantener su consumo histórico.
+- Opción de compartir CSV mediante el selector de Android, junto con SQLite y PDF.
+
+### Modificado / Mejorado
+- Estable se consolida sobre la base compartida de Review y conserva su paquete. Ambas ediciones mantienen sus propios datos, ajustes y canales.
+- Se mantienen las apariencias Clásica Verde y Azul Liquid Glass, el registro rápido local, el normalizador bancario y las vigencias UVT 2026 y 2027.
+- La comprobación opcional de actualizaciones se hace al abrir la app. Permite saltar una versión, consultar solo Estable en Review o deshabilitar la comprobación.
+
+### Eliminado / Reemplazado
+- La comprobación periódica en segundo plano se reemplazó por la consulta al abrir la app.
+- El análisis de recibos con IA externa se reemplazó por la lectura local de imágenes y texto.
+
 ## Review 1.7.9 · cierre de la serie 1.7 · código 35
 
 ### Añadido
