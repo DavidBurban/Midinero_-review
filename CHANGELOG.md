@@ -1,5 +1,15 @@
 # Historial de Mi Dinero
 
+## Review 1.7.14 · código 40
+
+### Añadido
+
+- Importación CSV con selección de columnas, vista previa y asignación opcional
+  de una cuenta existente. Los movimientos repetidos y los meses cerrados
+  conservan sus registros.
+- Cuatro widgets de Android para balance, gastos por categoría, presupuesto y
+  límites. Consultan los datos locales y aplican los ajustes de privacidad visual.
+
 ## Review 1.7.13 · código 39
 
 ### Añadido

@@ -1,0 +1,10 @@
+<resources>
+    <color name="widget_papel">#EDF3F6</color>
+    <color name="widget_tinta">#163047</color>
+    <color name="widget_secundario">#405D71</color>
+    <color name="widget_acento">#266C8C</color>
+    <string name="widget_balance_titulo">Balance del mes</string>
+    <string name="widget_categorias_titulo">Gastos por categoría</string>
+    <string name="widget_presupuesto_titulo">Presupuesto del mes</string>
+    <string name="widget_limites_titulo">Límites por categoría</string>
+</resources>

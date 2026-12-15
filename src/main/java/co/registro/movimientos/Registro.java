@@ -95,11 +95,12 @@ final class Registro {
         OBSERVADORES.remove(observador);
     }
 
-    static void notificarCambios() {
-        avisar();
+    static void notificarCambios(Context contexto) {
+        avisar(contexto);
     }
 
-    private static void avisar() {
+    private static void avisar(Context contexto) {
+        WidgetsFinanzas.actualizar(contexto);
         new Handler(Looper.getMainLooper()).post(() -> {
             for (Runnable observador : OBSERVADORES) observador.run();
         });
@@ -225,7 +226,7 @@ final class Registro {
         valores.put("id", "cat_" + UUID.randomUUID().toString().substring(0, 8));
         valores.put("nombre", limpio);
         db(contexto).insertWithOnConflict("categorias", null, valores, SQLiteDatabase.CONFLICT_IGNORE);
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized void renombrarCategoria(Context contexto, String id, String nuevoNombre) {
@@ -234,7 +235,7 @@ final class Registro {
         ContentValues valores = new ContentValues();
         valores.put("nombre", limpio);
         db(contexto).update("categorias", valores, "id=?", new String[]{id});
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized ArrayList<Opcion> opciones(Context contexto, String sql, String... argumentos) {
@@ -295,7 +296,7 @@ final class Registro {
         } catch (JSONException error) {
             throw new IllegalStateException("No se pudieron guardar los compromisos", error);
         }
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized Patrimonio patrimonio(Context contexto) {
@@ -322,7 +323,7 @@ final class Registro {
         } catch (JSONException error) {
             throw new IllegalStateException("No se pudieron guardar los saldos", error);
         }
-        avisar();
+        avisar(contexto);
     }
 
     static final class Presupuesto {
@@ -361,12 +362,12 @@ final class Registro {
         datos.put("mes", mes.toString());
         datos.put("limite_cent", limite);
         db(contexto).replaceOrThrow("presupuestos", null, datos);
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized void quitarPresupuesto(Context contexto, String categoria, YearMonth mes) {
         db(contexto).delete("presupuestos", "categoria_id=? AND mes=?", new String[]{categoria, mes.toString()});
-        avisar();
+        avisar(contexto);
     }
 
     static final class Alias {
@@ -405,7 +406,7 @@ final class Registro {
         SQLiteDatabase db = db(contexto);
         if (alias.id == null) db.insertOrThrow("alias_avisos", null, datos);
         else db.update("alias_avisos", datos, "id=?", new String[]{alias.id});
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized void quitarAlias(Context contexto, String id) {
@@ -465,7 +466,7 @@ final class Registro {
         datos.put("primero_id", orden ? uno : otro);
         datos.put("segundo_id", orden ? otro : uno);
         db(contexto).insertWithOnConflict("duplicados_descartados", null, datos, SQLiteDatabase.CONFLICT_IGNORE);
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized void fusionar(Context contexto, String mantener, String unir) {
@@ -488,7 +489,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized ResumenMensual resumenMensual(Context contexto, YearMonth mes, String moneda) {
@@ -608,7 +609,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized String conciliar(Context contexto, String cuenta, LocalDate fecha,
@@ -641,7 +642,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
         return id;
     }
 
@@ -766,7 +767,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
         return id;
     }
 
@@ -782,6 +783,67 @@ final class Registro {
         return valores;
     }
 
+    static final class ResultadoCsv {
+        int nuevos;
+        int confirmados;
+        int repetidos;
+        int cerrados;
+    }
+
+    static synchronized ResultadoCsv guardarCsv(Context contexto, ImportacionCsv.Vista vista, String cuenta) {
+        SQLiteDatabase db = db(contexto);
+        ResultadoCsv resultado = new ResultadoCsv();
+        java.util.HashMap<String, String> categorias = new java.util.HashMap<>();
+        db.beginTransaction();
+        try {
+            String monedaCuenta = cuenta != null && CuentasLocales.esActiva(db, cuenta)
+                ? CatalogoLocal.monedaCuenta(db, cuenta) : null;
+            for (Opcion categoria : categorias(contexto))
+                categorias.putIfAbsent(Movimiento.normalizarAlias(categoria.nombre), categoria.id);
+            for (ImportacionCsv.Fila fila : vista.movimientos) {
+                if (existe(db, "movimientos", "id", fila.id)) {
+                    resultado.repetidos++;
+                    continue;
+                }
+                if (existe(db, "meses_cerrados", "mes", YearMonth.from(fila.fecha).toString())) {
+                    resultado.cerrados++;
+                    continue;
+                }
+                boolean confirmar = fila.moneda.equals(monedaCuenta) && !"transferencia".equals(fila.tipo);
+                ContentValues valores = movimiento(fila.id, fila.tipo, fila.fecha,
+                    System.currentTimeMillis(), fila.montoCent, confirmar ? "completo" : "parcial");
+                if (confirmar) {
+                    valores.put("ingreso".equals(fila.tipo) ? "cuenta_destino_id" : "cuenta_origen_id", cuenta);
+                    resultado.confirmados++;
+                }
+                valores.put("motivo", fila.motivo);
+                valores.put("canal_legacy", "Importación CSV");
+                if (!fila.categoria.isEmpty()) {
+                    String clave = Movimiento.normalizarAlias(fila.categoria);
+                    String id = categorias.get(clave);
+                    if (id == null) {
+                        id = "cat_" + UUID.randomUUID().toString();
+                        ContentValues categoria = new ContentValues();
+                        categoria.put("id", id);
+                        categoria.put("nombre", fila.categoria);
+                        db.insertOrThrow("categorias", null, categoria);
+                        categorias.put(clave, id);
+                    }
+                    valores.put("categoria_id", id);
+                }
+                db.insertOrThrow("movimientos", null, valores);
+                CatalogoLocal.guardarMonedaMovimiento(db, fila.id, fila.moneda);
+                guardarComercio(db, fila.id, Movimiento.comercio(fila.motivo));
+                resultado.nuevos++;
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (resultado.nuevos > 0) avisar(contexto);
+        return resultado;
+    }
+
     static synchronized String guardarManual(Context contexto, String tipo, LocalDate fecha, long montoCent,
                                 String origen, String destino, String categoria, String motivo,
                                 String estado, Long acumuladoCent, long comisionCent, String medio, String referencia) {
@@ -795,7 +857,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
         return id;
     }
 
@@ -860,7 +922,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized void actualizarManual(Context contexto, String id, String tipo, LocalDate fecha,
@@ -913,7 +975,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
     }
 
     static synchronized void confirmarPendiente(Context contexto, String id) {
@@ -944,7 +1006,7 @@ final class Registro {
         } finally {
             db.endTransaction();
         }
-        avisar();
+        avisar(contexto);
     }
 
     private static String monedaManual(SQLiteDatabase db, String origen, String destino) {
@@ -1368,7 +1430,7 @@ final class Registro {
         else valores.put("motivo", motivo);
         String criterio = eliminar ? "(id=? OR transferencia_id=?)" : "id=?";
         String[] argumentos = eliminar ? new String[]{id, id} : new String[]{id};
-        if (db(contexto).update("movimientos", valores, criterio + " AND eliminado_ms IS NULL", argumentos) > 0) avisar();
+        if (db(contexto).update("movimientos", valores, criterio + " AND eliminado_ms IS NULL", argumentos) > 0) avisar(contexto);
     }
 }
 

@@ -126,7 +126,7 @@ final class Respaldo {
             Files.move(vista.archivo.toPath(), dbDestino.toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     private static List<String> esquema(SQLiteDatabase db) {

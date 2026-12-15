@@ -64,7 +64,7 @@ final class PoliticaCuentas {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static void asignarTitular(SQLiteDatabase db, String id, boolean externa, String nombre, String desde) {
@@ -102,7 +102,7 @@ final class PoliticaCuentas {
         datos.put("clave", "esMayorDeEdad");
         datos.put("valor", Boolean.toString(esMayorDeEdad));
         Registro.db(contexto).replaceOrThrow("preferencias", null, datos);
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static void validarNaturaleza(SQLiteDatabase db, EntidadFinanciera entidad, NaturalezaCuenta naturaleza) {
@@ -152,7 +152,7 @@ final class PoliticaCuentas {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static boolean clasificable(SQLiteDatabase db, String id) {
@@ -222,12 +222,12 @@ final class PoliticaCuentas {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static void quitarMarca(Context contexto, String cuenta) {
         cerrarMarca(Registro.db(contexto), cuenta, LocalDate.now(Registro.BOGOTA).toString());
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     private static void cerrarMarca(SQLiteDatabase db, String id, String dia) {
@@ -276,6 +276,6 @@ final class PoliticaCuentas {
             datos.put("valor_pesos", pesos);
             db.replaceOrThrow("uvt_configurada", null, datos);
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 }

@@ -119,7 +119,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.13 | 39 |
+| Review | `co.registro.movimientos.prueba` | 1.7.14 | 40 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -146,9 +146,25 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.11 Review | Portada azul corregida, navegación flotante en las cuatro secciones principales, cambio de apariencia en la misma actividad y directorio SFC a pantalla completa. |
 | 1.7.12 Review | Donaciones voluntarias por llave Bre-B desde Ajustes. |
 | 1.7.13 Review | Pantalla de apoyo con Dale! y Bancolombia, datos copiables y visor y guardado de QR al incorporar el PNG original. |
+| 1.7.14 Review | Importación CSV con vista previa y cuatro widgets en Android. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
+
+## Traer movimientos y consultar desde la pantalla de inicio
+
+En Review puedes traer un CSV de otra app desde **Ajustes → Respaldo y
+exportación → Importar movimientos CSV**. La vista previa permite escoger
+columnas y revisar las primeras filas. El CSV agrega movimientos a tu base.
+Para trasladar cuentas, presupuestos y ajustes de Mi Dinero usa el respaldo
+SQLite. Clásica y Azul muestran los mismos registros.
+
+En el inicio de Android, mantén pulsado un espacio libre y abre **Widgets**
+para añadir **Balance del mes**, **Gastos por categoría**, **Presupuesto del
+mes** o **Límites por categoría**. Usan datos del mes en COP y respetan
+**Ocultar montos** y **Bloquear capturas**.
+
+[Comparación de funciones con MonAi](PARIDAD-MONAI.md)
 
 ## Apariencia y directorio en Review
 
@@ -162,15 +178,15 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.13 en GitHub
+## Publicar Review 1.7.14 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.13` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.13** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.13-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+2. Usa la etiqueta `v1.7.14` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.14** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.14-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.13
-debe mostrar compilación 39 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.14
+debe mostrar compilación 40 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 

@@ -64,7 +64,7 @@ final class CuentasLocales {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static boolean esActiva(SQLiteDatabase db, String id) {
@@ -85,7 +85,7 @@ final class CuentasLocales {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static String sugerida(Context contexto, String tipo, boolean origen) {
@@ -180,7 +180,7 @@ final class CuentasLocales {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static void configurar(Context contexto, String cuenta, boolean secundaria, Long limite) {
@@ -198,7 +198,7 @@ final class CuentasLocales {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static void reordenar(Context contexto, String cuenta, int direccion) {
@@ -227,7 +227,7 @@ final class CuentasLocales {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     static Saldo buscarSaldo(ArrayList<Saldo> lista, String id) {
@@ -330,6 +330,6 @@ final class CuentasLocales {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 }

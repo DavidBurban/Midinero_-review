@@ -1,0 +1,6 @@
+<resources>
+    <color name="widget_papel">#1C2E3D</color>
+    <color name="widget_tinta">#EDF5FF</color>
+    <color name="widget_secundario">#BDD5E9</color>
+    <color name="widget_acento">#7DCBEB</color>
+</resources>

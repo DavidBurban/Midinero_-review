@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_finanzas"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_superficie"
+    android:padding="12dp">
+    <TextView android:id="@+id/widget_titulo"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:ellipsize="end" android:singleLine="true" android:textColor="@color/widget_tinta"
+        android:textSize="15sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/widget_periodo"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:ellipsize="end" android:singleLine="true" android:textColor="@color/widget_secundario"
+        android:textSize="12sp"/>
+    <TextView android:id="@+id/widget_valor"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:ellipsize="end" android:singleLine="true"
+        android:textColor="@color/widget_tinta" android:textSize="21sp"
+        android:textStyle="bold" android:visibility="gone"/>
+    <ProgressBar android:id="@+id/widget_avance"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="8dp"
+        android:layout_marginTop="4dp" android:progressTint="@color/widget_acento"
+        android:visibility="gone"/>
+    <LinearLayout android:id="@+id/widget_filas"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginTop="4dp"/>
+</LinearLayout>

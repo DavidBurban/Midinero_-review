@@ -65,6 +65,7 @@ public final class Inicio extends Activity {
     private static final int REQ_COMPROBANTE_ASISTENTE = 106;
     private static final int REQ_EXPORTAR_PDF = 107;
     private static final int REQ_GUARDAR_QR_APOYO = 108;
+    private static final int REQ_IMPORTAR_CSV = 109;
     private static final String NOMBRE_QR_APOYO = "IMG_0553.png";
     private static final String ARCHIVO_QR_APOYO = "donaciones/" + NOMBRE_QR_APOYO;
     private static final int[] COLORES_AZULES = {0xff2563eb, 0xff0284c7, 0xff5865dc, 0xff1680a4, 0xff546fbb};
@@ -196,6 +197,7 @@ public final class Inicio extends Activity {
         super.onResume();
         Registro.observar(cambios);
         cristal.halos(lienzoVisible, true);
+        WidgetsFinanzas.actualizar(this);
         Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
             actualizacionPendiente = version;
             mostrarActualizacionPendiente();
@@ -246,6 +248,16 @@ public final class Inicio extends Activity {
                 intent.removeExtra(Intent.EXTRA_TEXT);
                 intent.removeExtra(Intent.EXTRA_STREAM);
                 intent.setClipData(null);
+            }
+        } else if (WidgetsFinanzas.ACCION.equals(accion)) {
+            String destino = intent.getStringExtra("widget");
+            intent.setAction(null);
+            intent.removeExtra("widget");
+            mesSeleccionado = YearMonth.now(Registro.BOGOTA);
+            if (WidgetsFinanzas.REPORTES.equals(destino)) mostrarReportes(mesSeleccionado);
+            else {
+                volverInicio();
+                if (WidgetsFinanzas.PRESUPUESTOS.equals(destino)) verPresupuestos();
             }
         } else if (ACCION_RAPIDA.equals(accion)) {
             int tipo = intent.getIntExtra("tipo", 0);
@@ -316,6 +328,7 @@ public final class Inicio extends Activity {
                 if (datos.getBoolean(claves[0], false) != marcadas[0]) historialAsistente.clear();
                 datos.edit().putBoolean(claves[0], marcadas[0]).putBoolean(claves[1], marcadas[1]).apply();
                 aplicarPrivacidad();
+                WidgetsFinanzas.actualizar(this);
                 mostrar();
             }).show();
     }
@@ -492,7 +505,9 @@ public final class Inicio extends Activity {
             return;
         }
         Uri uri = data.getData();
-        if (requestCode == REQ_GUARDAR_QR_APOYO) {
+        if (requestCode == REQ_IMPORTAR_CSV) {
+            leerImportacionCsv(uri);
+        } else if (requestCode == REQ_GUARDAR_QR_APOYO) {
             exportarQrApoyo(uri);
         } else if (requestCode == REQ_CARPETA_RESPALDO) {
             try {
@@ -1968,6 +1983,7 @@ public final class Inicio extends Activity {
             discreto ? "Mostrar montos" : "Ocultar montos", cristal.azul ? tonoBalance : cristal.verde, 48, () -> {
                 historialAsistente.clear();
                 privacidad().edit().putBoolean("ocultar_montos", !discreto).apply();
+                WidgetsFinanzas.actualizar(this);
                 mostrar();
             }));
         selectorMoneda(contenido, this::mostrarConTransicion);
@@ -3861,14 +3877,15 @@ public final class Inicio extends Activity {
     }
 
     private void menuRespaldo() {
-        String[] opciones = {
+        ArrayList<String> opciones = new ArrayList<>(Arrays.asList(
             "Subir a Google Drive / Guardar respaldo",
             "Restaurar respaldo SQLite (.sqlite)",
             "Exportar movimientos para hoja de cálculo (.csv)",
             "Copia semanal automática"
-        };
+        ));
+        if (getPackageName().endsWith(".prueba")) opciones.add("Importar movimientos CSV");
         new DialogoPrivado().setTitle("Respaldo y portabilidad")
-            .setItems(opciones, (d, i) -> {
+            .setItems(opciones.toArray(new String[0]), (d, i) -> {
                 String fecha = LocalDate.now(Registro.BOGOTA).toString();
                 if (i == 0) {
                     opcionesExportacion(null, null);
@@ -3886,8 +3903,118 @@ public final class Inicio extends Activity {
                         .setPositiveButton("Guardar en teléfono", (x, w) -> startActivityForResult(
                             new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                                 .setType("text/csv").putExtra(Intent.EXTRA_TITLE, nombre), REQ_EXPORTAR_CSV)).show();
-                } else opcionesRespaldoSemanal();
+                } else if (i == 3) opcionesRespaldoSemanal();
+                else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORTAR_CSV);
             }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void leerImportacionCsv(Uri uri) {
+        new Thread(() -> {
+            try (InputStream entrada = getContentResolver().openInputStream(uri)) {
+                if (entrada == null) throw new IOException("No se pudo abrir el archivo.");
+                ImportacionCsv.Archivo archivo = ImportacionCsv.leer(new java.io.InputStreamReader(
+                    entrada, java.nio.charset.StandardCharsets.UTF_8.newDecoder()));
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) configurarImportacionCsv(
+                        archivo, archivo.columnas.clone(), false, true, CatalogoLocal.COP, null);
+                });
+            } catch (IOException | SecurityException error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) avisoModal("Revisa el archivo CSV", error.getMessage());
+                });
+            }
+        }, "MiDinero-leer-csv").start();
+    }
+
+    private void configurarImportacionCsv(ImportacionCsv.Archivo archivo, int[] columnas, boolean mesPrimero,
+                                             boolean positivosComoGasto, String monedaBase, String cuentaId) {
+        LinearLayout ficha = campos();
+        texto(ficha, "Revisa qué columna corresponde a cada dato. Fecha y Monto son obligatorios.", 15, cristal.gris, false);
+        ArrayList<String> nombres = new ArrayList<>();
+        nombres.add("Sin columna");
+        nombres.addAll(archivo.encabezados);
+        Spinner[] asignaciones = new Spinner[ImportacionCsv.CAMPOS.length];
+        for (int i = 0; i < asignaciones.length; i++)
+            asignaciones[i] = selector(ficha, ImportacionCsv.CAMPOS[i], nombres, columnas[i] + 1);
+        Spinner orden = selector(ficha, "Fecha con barras", Arrays.asList("Día / mes / año", "Mes / día / año"), mesPrimero ? 1 : 0);
+        Spinner sentidos = selector(ficha, "Si falta el tipo", Arrays.asList("Positivos son gastos", "Positivos son ingresos"), positivosComoGasto ? 0 : 1);
+        EditText moneda = campo(ficha, "Moneda cuando el CSV no la indique", monedaBase, false);
+        ArrayList<Registro.Opcion> cuentas = Registro.cuentas(this);
+        cuentas.add(0, new Registro.Opcion("", "Dejar para confirmar"));
+        Spinner cuenta = selector(ficha, "Cuenta para ingresos y gastos de la misma moneda",
+            cuentas, indiceOpcion(cuentas, cuentaId));
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Importar movimientos CSV").setView(envolver(ficha))
+            .setNegativeButton("Cancelar", null).setPositiveButton("Vista previa", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String base;
+            try {
+                base = CatalogoLocal.normalizarMoneda(moneda.getText().toString());
+            } catch (IllegalArgumentException error) {
+                moneda.setError(error.getMessage());
+                return;
+            }
+            for (int i = 0; i < asignaciones.length; i++) columnas[i] = asignaciones[i].getSelectedItemPosition() - 1;
+            if (columnas[0] < 0 || columnas[1] < 0 || columnas[0] == columnas[1]) {
+                avisoModal("Faltan columnas", "Elige columnas distintas para Fecha y Monto.");
+                return;
+            }
+            boolean mesAntes = orden.getSelectedItemPosition() == 1;
+            boolean gasto = sentidos.getSelectedItemPosition() == 0;
+            Registro.Opcion elegida = (Registro.Opcion) cuenta.getSelectedItem();
+            dialogo.dismiss();
+            previsualizarImportacionCsv(archivo, columnas, mesAntes, gasto, base, elegida);
+        });
+    }
+
+    private void previsualizarImportacionCsv(ImportacionCsv.Archivo archivo, int[] columnas, boolean mesPrimero,
+                                              boolean positivosComoGasto, String base, Registro.Opcion cuenta) {
+        new Thread(() -> {
+            ImportacionCsv.Vista vista = ImportacionCsv.preparar(archivo, columnas, mesPrimero, positivosComoGasto, base);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                LinearLayout ficha = campos();
+                texto(ficha, vista.movimientos.size() + " movimientos listos para importar", 19, cristal.tinta, true);
+                if (vista.omitidas > 0)
+                    texto(ficha, vista.omitidas + " filas omitidas por formato. Revisa las filas " + vista.filasInvalidas + ".",
+                        14, cristal.ambar, false);
+                texto(ficha, cuenta.id.isEmpty() ? "Los movimientos quedan pendientes para que elijas sus cuentas."
+                    : "Los ingresos y gastos en " + cuenta.moneda + " se registrarán en " + cuenta.nombre
+                        + ". Las demás filas quedan pendientes para revisión.", 14, cristal.gris, false);
+                for (ImportacionCsv.Fila fila : vista.movimientos.subList(0, Math.min(vista.movimientos.size(), 5))) {
+                    LinearLayout tarjeta = tarjetaPagina(ficha, 12);
+                    texto(tarjeta, fila.motivo.isEmpty() ? "Movimiento CSV" : fila.motivo, 15, cristal.tinta, true);
+                    texto(tarjeta, fila.fecha + " · " + capitalizar(fila.tipo) + " · "
+                        + dinero(BigDecimal.valueOf(fila.montoCent, 2), fila.moneda), 14, cristal.gris, false);
+                }
+                AlertDialog.Builder dialogo = new DialogoPrivado().setTitle("Vista previa del CSV").setView(envolver(ficha))
+                    .setNegativeButton("Cancelar", null).setNeutralButton("Ajustar columnas", (d, w) ->
+                        configurarImportacionCsv(archivo, columnas, mesPrimero, positivosComoGasto, base, cuenta.id));
+                if (!vista.movimientos.isEmpty()) dialogo.setPositiveButton("Importar", (d, w) ->
+                    guardarImportacionCsv(vista, cuenta.id.isEmpty() ? null : cuenta.id));
+                dialogo.show();
+            });
+        }, "MiDinero-previsualizar-csv").start();
+    }
+
+    private void guardarImportacionCsv(ImportacionCsv.Vista vista, String cuenta) {
+        new Thread(() -> {
+            try {
+                Registro.ResultadoCsv resultado = Registro.guardarCsv(getApplicationContext(), vista, cuenta);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    avisoModal("Importación CSV terminada", resultado.nuevos + " agregados · "
+                        + resultado.confirmados + " confirmados · "
+                        + (resultado.nuevos - resultado.confirmados) + " pendientes\n"
+                        + resultado.repetidos + " repetidos · " + resultado.cerrados + " en meses cerrados");
+                });
+            } catch (RuntimeException error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) avisoModal("No se pudo importar el CSV",
+                        "Revisa el archivo e inténtalo de nuevo. Tus movimientos se conservaron.");
+                });
+            }
+        }, "MiDinero-guardar-csv").start();
     }
 
     private void opcionesExportacion(YearMonth mes, String moneda) {

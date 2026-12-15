@@ -324,7 +324,7 @@ final class CatalogoLocal {
         } finally {
             db.endTransaction();
         }
-        Registro.notificarCambios();
+        Registro.notificarCambios(contexto);
     }
 
     private static boolean esProductoCredito(String nombre) {
