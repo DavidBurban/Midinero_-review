@@ -104,6 +104,13 @@ final class CuentasLocales {
         }
     }
 
+    static void guardarLimite(SQLiteDatabase db, String cuenta, Long limite) {
+        db.execSQL("INSERT OR IGNORE INTO preferencias_cuenta(cuenta_id) VALUES (?)", new Object[]{cuenta});
+        ContentValues valores = new ContentValues();
+        valores.put("limite_cent", limite);
+        db.update("preferencias_cuenta", valores, "cuenta_id=?", new String[]{cuenta});
+    }
+
     static final class Saldo {
         final String id;
         final String nombre;
@@ -114,6 +121,7 @@ final class CuentasLocales {
         final String inicio;
         final long montoInicial;
         final boolean efectivo;
+        final boolean credito;
         final boolean secundaria;
         final Long limite;
 
@@ -129,7 +137,11 @@ final class CuentasLocales {
             efectivo = c.getInt(8) != 0;
             secundaria = efectivo || c.getInt(9) != 0;
             limite = c.isNull(10) ? null : c.getLong(10);
+            credito = c.getInt(11) != 0;
         }
+
+        long creditoUsado() { return total == Long.MIN_VALUE ? Long.MAX_VALUE : Math.max(0L, -total); }
+        long creditoDisponible() { return limite == null ? 0L : Math.max(0L, limite - creditoUsado()); }
     }
 
     static ArrayList<Saldo> saldos(Context contexto, LocalDate corte) {
@@ -137,7 +149,8 @@ final class CuentasLocales {
             + "COALESCE(i.monto_cent,0)+COALESCE((SELECT SUM(a.monto_cent) FROM apuntes_de_cuenta a "
             + "WHERE a.cuenta_id=c.id AND a.fecha<=? AND (i.fecha IS NULL OR a.fecha>=i.fecha)),0),"
             + "COALESCE((SELECT SUM(monto_cent) FROM bolsillos_cuenta WHERE cuenta_id=c.id),0),"
-            + "i.fecha,COALESCE(i.monto_cent,0),b.id='efectivo',COALESCE(pc.secundaria,0),pc.limite_cent" + CATALOGO
+             + "i.fecha,COALESCE(i.monto_cent,0),b.id='efectivo',COALESCE(pc.secundaria,0),pc.limite_cent,("
+            + CatalogoLocal.TIPO_CREDITO_SQL + ")" + CATALOGO
             + "LEFT JOIN cuentas_saldo_inicial i ON i.cuenta_id=c.id AND i.fecha<=? "
             + "LEFT JOIN cuentas_favoritas f ON f.cuenta_id=c.id ORDER BY c.activa DESC," + ORDEN;
         ArrayList<Saldo> saldos = new ArrayList<>();

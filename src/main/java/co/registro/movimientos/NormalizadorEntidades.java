@@ -10,38 +10,44 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Equivalencias explícitas de texto colombiano. No cambia el catálogo ni los nombres que guarda el usuario. */
-final class NombresBancarios {
+final class NormalizadorEntidades {
     private static final Map<String, String> ALIAS;
     private static final Pattern MENCIONES;
 
     static {
         Map<String, String> alias = new HashMap<>();
-        incluir(alias, "nequi", "neki", "neky", "neki de bancolombia", "nequi de bancolombia");
+        incluir(alias, "nequi", "neki", "neky", "neki bancolombia", "neki de bancolombia", "nequi de bancolombia");
         incluir(alias, "bancolombia a la mano", "banco colombia a la mano", "banco de colombia a la mano");
-        incluir(alias, "bancolombia", "banco colombia", "banco de colombia");
-        incluir(alias, "daviplata", "davi plata", "daby plata", "davi plata de davivienda", "daviplata de davivienda");
-        incluir(alias, "davivienda", "davi vivienda", "banco davivienda");
-        incluir(alias, "bbva", "bb va", "b b v a", "be be uve a", "be be ve a", "bbva colombia", "banco bbva");
-        incluir(alias, "banco de bogota", "banco bogota");
-        incluir(alias, "nu colombia", "nu", "nubank", "nu bank");
-        incluir(alias, "lulo bank", "lulo", "lulo banc", "banco lulo");
-        incluir(alias, "rappipay", "rappi pay", "rappi pei", "rapi pay");
+        incluir(alias, "bancolombia", "bancolobia", "banco colombia", "banco de colombia");
+        incluir(alias, "daviplata", "davi plata", "daby plata", "dabiplata", "david plata", "davi plata de davivienda", "daviplata de davivienda");
+        incluir(alias, "davivienda", "davi vivienda", "da vivienda", "davienda", "banco davivienda");
+        incluir(alias, "bbva", "bva", "bb va", "b b v a", "be be uve a", "be be ve a", "bbva colombia", "banco bbva");
+        incluir(alias, "banco de bogota", "banco bogota", "bogota", "bdb");
+        incluir(alias, "nu colombia", "nu", "nubank", "nu bank", "cajita nu");
+        incluir(alias, "lulo bank", "lulo", "lulobank", "luloban", "lulo banc", "banco lulo");
+        incluir(alias, "rappipay", "rappi pay", "rappi pei", "rapi pay", "rappi");
         incluir(alias, "itau", "itau colombia", "banco itau", "banco itau colombia");
-        incluir(alias, "uala", "uala bancar tecnologia co");
+        incluir(alias, "uala", "wala", "uala bancar tecnologia co");
         incluir(alias, "scotiabank colpatria", "scotia bank colpatria", "scotiabank", "colpatria");
         incluir(alias, "finandina", "banco finandina", "banco finandina bic");
-        incluir(alias, "banco av villas", "av villas", "banco a v villas");
+        incluir(alias, "banco av villas", "av villas", "avvillas", "villas", "banco a v villas");
+        incluir(alias, "banco caja social", "caja social", "bcs");
+        incluir(alias, "banco agrario", "agrario");
+        incluir(alias, "banco falabella", "falabella");
+        incluir(alias, "banco pichincha", "pichincha");
+        incluir(alias, "banco de occidente", "occidente");
+        incluir(alias, "banco popular", "popular");
+        incluir(alias, "efectivo", "cash", "billete", "bolsillo", "caja menor");
         ALIAS = Collections.unmodifiableMap(alias);
 
         List<String> variantes = new ArrayList<>(ALIAS.keySet());
-        variantes.removeIf(variante -> variante.equals(ALIAS.get(variante)));
         variantes.sort(Comparator.comparingInt(String::length).reversed());
         variantes.replaceAll(v -> Pattern.quote(v).replace(" ", "\\E[ \\t.-]+\\Q"));
         MENCIONES = Pattern.compile("(?<![\\p{L}\\p{N}_])(?:" + String.join("|", variantes)
             + ")(?![\\p{L}\\p{N}_])");
     }
 
-    private NombresBancarios() {}
+    private NormalizadorEntidades() {}
 
     private static void incluir(Map<String, String> alias, String nombre, String... variantes) {
         alias.put(nombre, nombre);

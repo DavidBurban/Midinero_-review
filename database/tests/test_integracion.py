@@ -123,6 +123,9 @@ class IntegracionEscritorio(unittest.TestCase):
         self.db.execute("UPDATE cuentas SET activa=0 WHERE id=?", (origen,))
         saldos = (ROOT / "src/main/java/co/registro/movimientos/CuentasLocales.java").read_text()
         sql = saldos.split("static ArrayList<Saldo> saldos", 1)[1].split("String sql =", 1)[1].split(";", 1)[0]
+        catalogo = (ROOT / "src/main/java/co/registro/movimientos/CatalogoLocal.java").read_text()
+        tipo_credito = catalogo.split("String TIPO_CREDITO_SQL =", 1)[1].split(";", 1)[0]
+        sql = sql.replace("CatalogoLocal.TIPO_CREDITO_SQL", tipo_credito)
         for constante in ("NOMBRE", "MONEDA", "CATALOGO", "ORDEN"):
             valor = saldos.split("String " + constante + " =", 1)[1].split(";", 1)[0]
             sql = re.sub(r"\b" + constante + r"\b", "(" + valor + ")", sql)

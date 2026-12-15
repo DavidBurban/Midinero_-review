@@ -970,7 +970,8 @@ final class Registro {
     private static void registrarSnapshotSiAplica(SQLiteDatabase db, String id, String tipo,
                                                   LocalDate fecha, long montoCent, String origen,
                                                   Long acumuladoCent) {
-        if (origen != null && esCuentaDeEfectivo(db, origen)) return;
+        if (origen != null && (esCuentaDeEfectivo(db, origen)
+                || ("gasto".equals(tipo) && CatalogoLocal.esCredito(db, origen)))) return;
         if (!"ingreso".equals(tipo)
                 && !existe(db, "cierres_anuales", "anio", String.valueOf(fecha.getYear()))) {
             Simulacion simulacion = simular(db, fecha, montoCent, origen, acumuladoCent, false, id);
@@ -1135,9 +1136,9 @@ final class Registro {
         final String id;
         final String nombre;
         final String banco;
-        final NombresBancarios.Producto producto;
+        final NormalizadorEntidades.Producto producto;
 
-        CuentaAsistente(String id, String nombre, String banco, NombresBancarios.Producto producto) {
+        CuentaAsistente(String id, String nombre, String banco, NormalizadorEntidades.Producto producto) {
             this.id = id;
             this.nombre = nombre;
             this.banco = banco;
@@ -1153,7 +1154,7 @@ final class Registro {
     }
 
     private static String mencionarCuenta(String texto) {
-        return Movimiento.normalizarAlias(NombresBancarios.menciones(Movimiento.normalizar(texto)));
+        return Movimiento.normalizarAlias(NormalizadorEntidades.menciones(Movimiento.normalizar(texto)));
     }
 
     private static boolean coincideReglaAviso(String original, String menciones, String regla) {
@@ -1169,38 +1170,25 @@ final class Registro {
         String comercio = Movimiento.comercio(texto);
         if (!comercio.isEmpty()) salida.motivo = comercio;
         ArrayList<CuentaAsistente> activas = cuentasAsistente(contexto, moneda, orden.fecha);
-        java.util.Map<String, String> historial = aprenderAsistente(contexto, orden.tipo.id,
-            Movimiento.normalizarAlias(salida.motivo), comercio, moneda, activas);
-        String cuentaHistorial = historial.get("cuenta");
-        String aliasCuenta = null;
+
         for (Alias alias : alias(contexto)) {
             if (!coincideReglaAviso(normal, menciones, alias.palabra)) continue;
             if (salida.categoria == null) salida.categoria = alias.categoria;
-            if (aliasCuenta == null && existeCuentaAsistente(activas, alias.cuenta)) aliasCuenta = alias.cuenta;
         }
         if (salida.categoria == null) salida.categoria = categoriaEnFrase(contexto, normal);
-        if (salida.categoria == null) salida.categoria = historial.get("categoria");
+        if (salida.categoria == null) salida.categoria = categoriaHistorica(contexto, orden.tipo.id,
+            Movimiento.normalizarAlias(salida.motivo), comercio, moneda);
         if (salida.categoria == null) salida.categoria = categoriaPorPalabras(normal, orden.tipo);
 
         if (orden.tipo == AsistenteMonai.Tipo.TRANSFERENCIA) {
-            salida.origen = elegirCuentaAsistente(activas, mencionarCuenta(orden.origen), null);
-            salida.destino = elegirCuentaAsistente(activas, mencionarCuenta(orden.destino), null);
+            salida.origen = elegirCuentaAsistente(activas, mencionarCuenta(orden.origen));
+            salida.destino = elegirCuentaAsistente(activas, mencionarCuenta(orden.destino));
             return salida;
         }
         boolean ingreso = orden.tipo == AsistenteMonai.Tipo.INGRESO;
         String lado = ingreso ? orden.destino : orden.origen;
         String mencion = mencionarCuenta(lado.isEmpty() ? texto : lado);
-        String cuenta = elegirCuentaAsistente(activas, mencion, aliasCuenta == null ? cuentaHistorial : aliasCuenta);
-        boolean requiereSeleccion = !lado.isEmpty() || NombresBancarios.Producto.detectar(mencion) != null
-            || activas.stream().anyMatch(c -> c.coincidencia(mencion) > 0)
-            || CatalogoLocal.entidades(contexto).stream()
-                .anyMatch(banco -> Movimiento.coincideAlias(mencion, NombresBancarios.clave(banco.nombre)));
-        if (cuenta == null && !requiereSeleccion) cuenta = aliasCuenta == null ? cuentaHistorial : aliasCuenta;
-        if (cuenta == null && !requiereSeleccion) {
-            String sugerida = CuentasLocales.sugerida(contexto, orden.tipo.id, !ingreso);
-            if (existeCuentaAsistente(activas, sugerida)) cuenta = sugerida;
-            else if (activas.size() == 1) cuenta = activas.get(0).id;
-        }
+        String cuenta = elegirCuentaAsistente(activas, mencion);
         if (ingreso) salida.destino = cuenta;
         else salida.origen = cuenta;
         return salida;
@@ -1216,29 +1204,25 @@ final class Registro {
             + "WHERE c.activa=1 AND t.activo=1 AND b.activo=1 AND COALESCE(mc.moneda,'COP')=?";
         try (Cursor c = db(contexto).rawQuery(sql, new String[]{fecha.toString(), moneda})) {
             while (c.moveToNext()) {
-                String banco = NombresBancarios.clave(c.getString(3));
-                NombresBancarios.Producto producto = NombresBancarios.Producto.detectar(Movimiento.normalizarAlias(c.getString(4)));
-                if (!c.isNull(5) && producto != NombresBancarios.Producto.CREDITO
-                        && producto != NombresBancarios.Producto.PREPAGO) {
+                String banco = NormalizadorEntidades.clave(c.getString(3));
+                NormalizadorEntidades.Producto producto = NormalizadorEntidades.Producto.detectar(Movimiento.normalizarAlias(c.getString(4)));
+                if (!c.isNull(5) && producto != NormalizadorEntidades.Producto.CREDITO
+                        && producto != NormalizadorEntidades.Producto.PREPAGO) {
                     NaturalezaCuenta naturaleza = NaturalezaCuenta.valueOf(c.getString(5));
-                    producto = NombresBancarios.Producto.detectar(Movimiento.normalizarAlias(naturaleza.toString()));
+                    producto = NormalizadorEntidades.Producto.detectar(Movimiento.normalizarAlias(naturaleza.toString()));
                 }
                 opciones.add(new CuentaAsistente(c.getString(0), mencionarCuenta(c.getString(1)), banco, producto));
-                String registrado = NombresBancarios.clave(c.getString(2));
+                String registrado = NormalizadorEntidades.clave(c.getString(2));
                 if (!registrado.equals(banco)) opciones.add(new CuentaAsistente(c.getString(0), "", registrado, producto));
             }
         }
         return opciones;
     }
 
-    private static boolean existeCuentaAsistente(ArrayList<CuentaAsistente> activas, String id) {
-        return id != null && activas.stream().anyMatch(c -> id.equals(c.id));
-    }
-
-    private static String elegirCuentaAsistente(ArrayList<CuentaAsistente> activas, String texto, String preferida) {
+    private static String elegirCuentaAsistente(ArrayList<CuentaAsistente> activas, String texto) {
         int maxima = 0;
         java.util.Set<String> candidatas = new java.util.LinkedHashSet<>();
-        NombresBancarios.Producto solicitado = NombresBancarios.Producto.detectar(texto);
+        NormalizadorEntidades.Producto solicitado = NormalizadorEntidades.Producto.detectar(texto);
         for (CuentaAsistente cuenta : activas) {
             if (solicitado != null && solicitado != cuenta.producto) continue;
             int peso = cuenta.coincidencia(texto);
@@ -1247,7 +1231,6 @@ final class Registro {
             candidatas.add(cuenta.id);
             maxima = peso;
         }
-        if (candidatas.contains(preferida)) return preferida;
         return candidatas.size() == 1 ? candidatas.iterator().next() : null;
     }
 
@@ -1283,12 +1266,9 @@ final class Registro {
         return false;
     }
 
-    private static java.util.Map<String, String> aprenderAsistente(Context contexto, String tipo, String motivo,
-            String comercio, String moneda, ArrayList<CuentaAsistente> activas) {
-        java.util.Map<String, Integer> cuentas = new java.util.LinkedHashMap<>();
+    private static String categoriaHistorica(Context contexto, String tipo, String motivo, String comercio, String moneda) {
         java.util.Map<String, Integer> categorias = new java.util.LinkedHashMap<>();
-        String sql = "SELECT m.motivo,d.comercio,m.categoria_id,CASE WHEN m.tipo='ingreso' "
-            + "THEN m.cuenta_destino_id ELSE m.cuenta_origen_id END FROM movimientos m "
+        String sql = "SELECT m.motivo,d.comercio,m.categoria_id FROM movimientos m "
             + "LEFT JOIN datos_operacion d ON d.movimiento_id=m.id "
             + "LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id "
             + "WHERE m.tipo=? AND COALESCE(mm.moneda,'COP')=? AND m.estado='completo' AND m.eliminado_ms IS NULL "
@@ -1301,15 +1281,11 @@ final class Registro {
                 boolean mismoMotivo = motivo.length() >= 4 && anterior.length() >= 4
                     && (Movimiento.coincideAlias(motivo, anterior) || Movimiento.coincideAlias(anterior, motivo));
                 if (!mismoComercio && !mismoMotivo) continue;
-                String categoria = c.getString(2), cuenta = c.getString(3);
+                String categoria = c.getString(2);
                 if (categoria != null) categorias.merge(categoria, 1, Integer::sum);
-                if (existeCuentaAsistente(activas, cuenta)) cuentas.merge(cuenta, 1, Integer::sum);
             }
         }
-        java.util.Map<String, String> resultado = new java.util.HashMap<>();
-        resultado.put("categoria", masFrecuente(categorias));
-        resultado.put("cuenta", masFrecuente(cuentas));
-        return resultado;
+        return masFrecuente(categorias);
     }
 
     private static String masFrecuente(java.util.Map<String, Integer> frecuencias) {

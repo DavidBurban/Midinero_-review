@@ -106,8 +106,8 @@ public final class AsistenteMonai {
         if (tipo == Tipo.TRANSFERENCIA) {
             Matcher via = VIA.matcher(sinVerbos);
             if (via.find()) {
-                origen = via.group(1).trim();
-                destino = via.group(2).trim();
+                origen = NormalizadorEntidades.menciones(via.group(1).trim());
+                destino = NormalizadorEntidades.menciones(via.group(2).trim());
             }
         }
         String motivo = limpiarMotivo(sinVerbos);

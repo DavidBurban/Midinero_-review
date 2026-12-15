@@ -12,18 +12,25 @@ public final class PruebaActualizaciones {
         Actualizaciones.Version promocion = Actualizaciones.leer(estable, "estable", paqueteEstable, 14);
         if (promocion.codigo != 16 || !"1.4".equals(promocion.nombre)) throw new AssertionError();
         Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 26);
-        if (preview.codigo != 34 || !"1.7.9".equals(preview.nombre)) throw new AssertionError();
+        if (preview.codigo != 35 || !"1.7.9".equals(preview.nombre)) throw new AssertionError();
         Actualizaciones.Version desdeCompilacionInterna =
             Actualizaciones.leer(review, "review", paqueteReview, 19);
         if (desdeCompilacionInterna == null || desdeCompilacionInterna.codigo != preview.codigo)
             throw new AssertionError();
-        if (Actualizaciones.leer(review, "review", paqueteReview, 34) != null) throw new AssertionError();
+        if (Actualizaciones.leer(review, "review", paqueteReview, 35) != null) throw new AssertionError();
         if (Actualizaciones.leer(estable, "estable", paqueteEstable, 16) != null) throw new AssertionError();
         rechazar(estable, "review", paqueteReview);
         rechazar(review, "estable", paqueteEstable);
         rechazar(review, "review", paqueteEstable);
         rechazar(review.replace("https:", "http:"), "review", paqueteReview);
-        System.out.println("9 casos de actualizaciones correctos");
+        long marca = 1_000_000_000L;
+        long seisHoras = java.util.concurrent.TimeUnit.HOURS.toMillis(6);
+        if (!Actualizaciones.venceConsulta(marca, 0L)
+                || Actualizaciones.venceConsulta(marca + seisHoras - 1L, marca)
+                || !Actualizaciones.venceConsulta(marca + seisHoras, marca)
+                || !Actualizaciones.venceConsulta(marca - 1L, marca))
+            throw new AssertionError("Control de comprobación al iniciar");
+        System.out.println("13 casos de actualizaciones correctos");
     }
 
     private static void rechazar(String json, String canal, String paquete) throws Exception {

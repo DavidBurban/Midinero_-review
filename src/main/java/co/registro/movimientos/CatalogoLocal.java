@@ -11,6 +11,9 @@ import java.util.UUID;
 
 final class CatalogoLocal {
     static final String COP = "COP";
+    static final String PRODUCTO_CREDITO = "Tarjeta de crédito";
+    static final String TIPO_CREDITO_SQL = "LOWER(t.nombre) IN "
+        + "('tarjeta de crédito','tarjeta de credito','tarjeta crédito','tarjeta credito')";
 
     private CatalogoLocal() {}
 
@@ -42,7 +45,7 @@ final class CatalogoLocal {
     }
 
     private static EntidadFinanciera identificarEntidad(SQLiteDatabase db, String nombre) {
-        String clave = NombresBancarios.clave(nombre);
+        String clave = NormalizadorEntidades.clave(nombre);
         if (clave.isEmpty()) return null;
         EntidadFinanciera encontrada = null;
         int mejor = -1;
@@ -52,7 +55,7 @@ final class CatalogoLocal {
             while (c.moveToNext()) {
                 String visible = c.getString(1);
                 String registrado = c.getString(6);
-                if (!clave.equals(NombresBancarios.clave(visible)) && !clave.equals(NombresBancarios.clave(registrado)))
+                if (!clave.equals(NormalizadorEntidades.clave(visible)) && !clave.equals(NormalizadorEntidades.clave(registrado)))
                     continue;
                 boolean exacta = clave.equals(Movimiento.normalizarAlias(visible))
                     || clave.equals(Movimiento.normalizarAlias(registrado));
@@ -182,59 +185,139 @@ final class CatalogoLocal {
 
     static void crearCuenta(Context contexto, String tipoId, String entidadNueva, String tipoNuevo,
                              String alias, String codigo, NaturalezaCuenta naturalezaCuenta, String bancoSeleccionado) {
+        guardarCuenta(contexto, null, tipoId, entidadNueva, tipoNuevo, alias, codigo, naturalezaCuenta,
+            bancoSeleccionado, false, null, false);
+    }
+
+    static boolean esCredito(Context contexto, String cuentaId) {
+        return esCredito(Registro.db(contexto), cuentaId);
+    }
+
+    static boolean esCredito(SQLiteDatabase db, String cuentaId) {
+        if (cuentaId == null) return false;
+        try (Cursor c = db.rawQuery("SELECT 1 FROM cuentas c JOIN tipos_cuenta t ON t.id=c.tipo_id "
+                + "WHERE c.id=? AND " + TIPO_CREDITO_SQL, new String[]{cuentaId})) {
+            return c.moveToFirst();
+        }
+    }
+
+    static String aliasCuenta(Context contexto, String id) {
+        try (Cursor c = Registro.db(contexto).rawQuery("SELECT nombre FROM cuentas WHERE id=?", new String[]{id})) {
+            return c.moveToFirst() ? c.getString(0) : "";
+        }
+    }
+
+    static boolean permiteCambiarProducto(Context contexto, String cuenta) {
+        return permiteCambiarProducto(Registro.db(contexto), cuenta);
+    }
+
+    private static boolean permiteCambiarProducto(SQLiteDatabase db, String cuenta) {
+        try (Cursor c = db.rawQuery("SELECT 1 WHERE EXISTS "
+                + "(SELECT 1 FROM movimientos WHERE cuenta_origen_id=? OR cuenta_destino_id=?) "
+                + "OR EXISTS (SELECT 1 FROM cuentas_saldo_inicial WHERE cuenta_id=?) "
+                + "OR EXISTS (SELECT 1 FROM bolsillos_cuenta WHERE cuenta_id=?) "
+                + "OR EXISTS (SELECT 1 FROM gmf_cuentas_350 WHERE cuenta_id=?)",
+                new String[]{cuenta, cuenta, cuenta, cuenta, cuenta})) {
+            return !c.moveToFirst();
+        }
+    }
+
+    static void guardarCuenta(Context contexto, String cuentaAnterior, String tipoId, String entidadNueva,
+                              String tipoNuevo, String alias, String codigo, NaturalezaCuenta naturalezaCuenta,
+                              String bancoSeleccionado, boolean credito, Long cupo, boolean marcar350) {
         String nombre = nombreValido(alias, "Escribe el nombre de la cuenta.");
         String moneda = normalizarMoneda(codigo);
         SQLiteDatabase db = Registro.db(contexto);
         db.beginTransaction();
         try {
+            if (cuentaAnterior != null && !permiteCambiarProducto(db, cuentaAnterior))
+                throw new IllegalArgumentException("La cuenta ya tiene historial. Puedes cambiar su naturaleza desde el detalle.");
+            boolean antesCredito = esCredito(db, cuentaAnterior);
             String tipo = tipoId;
-            if (tipo == null && bancoSeleccionado != null && naturalezaCuenta != null)
-                tipo = buscarOCrear(db, "tipos_cuenta", nombreProducto(naturalezaCuenta), bancoSeleccionado);
+            String banco = bancoSeleccionado;
+            if (tipo != null) banco = entidadTipo(db, tipo).id;
+            if (banco == null) {
+                String escrito = nombreValido(entidadNueva, "Escribe el nombre de la entidad.");
+                EntidadFinanciera conocida = identificarEntidad(db, escrito);
+                banco = conocida == null ? buscarOCrear(db, "bancos", escrito, null) : conocida.id;
+            }
+            EntidadFinanciera entidad = entidadPorId(db, banco);
+            boolean esCredito = credito || esProductoCredito(tipoNuevo) || (tipo != null && esTipoCredito(db, tipo));
+            if (esCredito) {
+                if (!PoliticaCuentas.esMayorDeEdad(contexto) || entidad.perfil == EntidadFinanciera.Perfil.EFECTIVO)
+                    throw new IllegalArgumentException("Elige una entidad financiera y un perfil mayor de edad.");
+                tipo = tipoCredito(db, banco);
+            } else if (entidad.perfil == EntidadFinanciera.Perfil.EFECTIVO) {
+                tipo = buscarOCrear(db, "tipos_cuenta", "Billetera física", banco);
+            } else if (COP.equals(moneda)) {
+                PoliticaCuentas.validarNaturaleza(db, entidad, naturalezaCuenta);
+                if (entidad.perfil != EntidadFinanciera.Perfil.PERSONALIZADA) {
+                    tipo = buscarOCrear(db, "tipos_cuenta", nombreProducto(naturalezaCuenta), banco);
+                }
+            }
             if (tipo == null) {
-                String entidad = nombreValido(entidadNueva, "Escribe el nombre de la entidad.");
                 String producto = nombreValido(tipoNuevo, "Escribe el tipo de producto.");
-                EntidadFinanciera conocida = identificarEntidad(db, entidad);
-                if (conocida != null) {
-                    try (Cursor c = db.rawQuery("SELECT activo FROM bancos WHERE id=?", new String[]{conocida.id})) {
-                        if (!c.moveToFirst() || c.getInt(0) != 1)
-                            throw new IllegalArgumentException(conocida.nombre + " no está disponible para cuentas nuevas.");
-                    }
-                    if (COP.equals(moneda) && conocida.perfil != EntidadFinanciera.Perfil.EFECTIVO)
-                        PoliticaCuentas.validarNaturaleza(db, conocida, naturalezaCuenta);
-                }
-                if (conocida != null && COP.equals(moneda)
-                        && conocida.perfil != EntidadFinanciera.Perfil.PERSONALIZADA
-                        && conocida.perfil != EntidadFinanciera.Perfil.EFECTIVO) {
-                    producto = nombreProducto(naturalezaCuenta);
-                }
-                String banco = conocida == null ? buscarOCrear(db, "bancos", entidad, null) : conocida.id;
                 tipo = buscarOCrear(db, "tipos_cuenta", producto, banco);
             }
-            EntidadFinanciera entidad = entidadTipo(db, tipo);
-            if (COP.equals(moneda) && entidad.perfil != EntidadFinanciera.Perfil.EFECTIVO) {
-                PoliticaCuentas.validarNaturaleza(db, entidad, naturalezaCuenta);
-                if (entidad.perfil != EntidadFinanciera.Perfil.PERSONALIZADA)
-                    tipo = buscarOCrear(db, "tipos_cuenta", nombreProducto(naturalezaCuenta), entidad.id);
-            }
-            String cuentaId = "cta_" + UUID.randomUUID();
+
+            String cuentaId = cuentaAnterior == null ? "cta_" + UUID.randomUUID() : cuentaAnterior;
             ContentValues cuenta = new ContentValues();
-            cuenta.put("id", cuentaId);
             cuenta.put("tipo_id", tipo);
             cuenta.put("nombre", nombre);
-            db.insertOrThrow("cuentas", null, cuenta);
-            if (!COP.equals(moneda)) {
+            if (cuentaAnterior == null) {
+                cuenta.put("id", cuentaId);
+                db.insertOrThrow("cuentas", null, cuenta);
+            } else {
+                if (db.update("cuentas", cuenta, "id=?", new String[]{cuentaId}) != 1)
+                    throw new IllegalArgumentException("La cuenta ya no está disponible.");
+                db.delete("naturalezas_cuenta", "cuenta_id=?", new String[]{cuentaId});
+            }
+            if (COP.equals(moneda)) {
+                db.delete("monedas_cuentas", "cuenta_id=?", new String[]{cuentaId});
+            } else {
                 ContentValues vinculo = new ContentValues();
                 vinculo.put("cuenta_id", cuentaId);
                 vinculo.put("moneda", moneda);
-                db.insertOrThrow("monedas_cuentas", null, vinculo);
+                db.replaceOrThrow("monedas_cuentas", null, vinculo);
             }
-            if (PoliticaCuentas.clasificable(db, cuentaId) && naturalezaCuenta != null)
+            if (!esCredito && PoliticaCuentas.clasificable(db, cuentaId) && naturalezaCuenta != null)
                 PoliticaCuentas.naturalezaInicial(db, cuentaId, naturalezaCuenta);
+            if (esCredito || antesCredito) CuentasLocales.guardarLimite(db, cuentaId, esCredito ? cupo : null);
+            if (marcar350) PoliticaCuentas.cambiarMarca(contexto, cuentaId);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
         Registro.notificarCambios();
+    }
+
+    private static boolean esProductoCredito(String nombre) {
+        return nombre != null && NormalizadorEntidades.Producto.detectar(Movimiento.normalizarAlias(nombre))
+            == NormalizadorEntidades.Producto.CREDITO;
+    }
+
+    private static String tipoCredito(SQLiteDatabase db, String banco) {
+        try (Cursor c = db.rawQuery("SELECT t.id FROM tipos_cuenta t WHERE t.banco_id=? AND t.activo=1 AND "
+                + TIPO_CREDITO_SQL + " ORDER BY (t.nombre=?) DESC,t.id", new String[]{banco, PRODUCTO_CREDITO})) {
+            if (c.moveToFirst()) return c.getString(0);
+        }
+        return buscarOCrear(db, "tipos_cuenta", PRODUCTO_CREDITO, banco);
+    }
+
+    private static boolean esTipoCredito(SQLiteDatabase db, String id) {
+        try (Cursor c = db.rawQuery("SELECT 1 FROM tipos_cuenta t WHERE t.id=? AND " + TIPO_CREDITO_SQL,
+                new String[]{id})) {
+            return c.moveToFirst();
+        }
+    }
+
+    private static EntidadFinanciera entidadPorId(SQLiteDatabase db, String id) {
+        try (Cursor c = db.rawQuery("SELECT " + DATOS_ENTIDAD + " FROM bancos b "
+                + "LEFT JOIN entidades_financieras e ON e.banco_id=b.id WHERE b.id=? AND b.activo=1",
+                new String[]{id})) {
+            if (c.moveToFirst()) return entidad(c);
+        }
+        throw new IllegalArgumentException("La entidad no está disponible para esta cuenta.");
     }
 
     private static String nombreProducto(NaturalezaCuenta naturaleza) {

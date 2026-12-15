@@ -8,6 +8,31 @@ import java.util.List;
 final class EntidadFinanciera {
     enum Perfil { AHORROS, ORDINARIO, BAJO, BANCARIO, EFECTIVO, PERSONALIZADA }
 
+    enum Grupo {
+        BANCOS("Bancos tradicionales"), DIGITALES("Neobancos y billeteras digitales"),
+        COOPERATIVAS("Cooperativas"), EFECTIVO("Efectivo y caja menor"), OTRAS("Otras entidades");
+
+        private final String etiqueta;
+
+        Grupo(String etiqueta) { this.etiqueta = etiqueta; }
+        @Override public String toString() { return etiqueta; }
+    }
+
+    Grupo grupo() {
+        if (perfil == Perfil.EFECTIVO) return Grupo.EFECTIVO;
+        if (id == null) return Grupo.OTRAS;
+        if (id.startsWith("sfc_32_")) return Grupo.COOPERATIVAS;
+        if ("sfc_4_128".equals(id) || "sfc_1_65".equals(id) || "pibank".equals(id)
+                || perfil == Perfil.AHORROS || perfil == Perfil.ORDINARIO || perfil == Perfil.BAJO
+                || "sfc_4_126".equals(id)) return Grupo.DIGITALES;
+        if (id.startsWith("sfc_1_") || perfil == Perfil.BANCARIO) return Grupo.BANCOS;
+        return Grupo.OTRAS;
+    }
+
+    boolean ofreceCredito(boolean esMayorDeEdad) {
+        return esMayorDeEdad && (perfil == Perfil.BANCARIO || id == null);
+    }
+
     final String id;
     final String nombre;
     final Perfil perfil;

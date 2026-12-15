@@ -46,7 +46,7 @@ final class PoliticaCuentas {
     }
 
     static NaturalezaCuenta naturaleza(SQLiteDatabase db, String id, String dia) {
-        if (id == null || id.isEmpty()) return null;
+        if (id == null || id.isEmpty() || CatalogoLocal.esCredito(db, id)) return null;
         try (Cursor c = db.rawQuery("SELECT naturaleza FROM naturalezas_cuenta "
                 + "WHERE cuenta_id=? AND desde<=? ORDER BY desde DESC LIMIT 1", new String[]{id, dia})) {
             return c.moveToFirst() ? NaturalezaCuenta.valueOf(c.getString(0)) : null;
@@ -89,7 +89,8 @@ final class PoliticaCuentas {
     static boolean clasificable(SQLiteDatabase db, String id) {
         try (Cursor c = db.rawQuery("SELECT 1 FROM cuentas c JOIN tipos_cuenta t ON t.id=c.tipo_id "
                 + "LEFT JOIN monedas_cuentas mc ON mc.cuenta_id=c.id "
-                + "WHERE c.id=? AND t.banco_id<>'efectivo' AND COALESCE(mc.moneda,'COP')='COP'", new String[]{id})) {
+                + "WHERE c.id=? AND t.banco_id<>'efectivo' AND NOT (" + CatalogoLocal.TIPO_CREDITO_SQL
+                + ") AND COALESCE(mc.moneda,'COP')='COP'", new String[]{id})) {
             return c.moveToFirst();
         }
     }
@@ -99,7 +100,9 @@ final class PoliticaCuentas {
     }
 
     static Set<String> marcasOrdinarias(SQLiteDatabase db, String dia) {
-        String sql = "SELECT g.cuenta_id FROM gmf_cuentas_350 g WHERE g.desde<=? AND (g.hasta IS NULL OR g.hasta>?) "
+        String sql = "SELECT g.cuenta_id FROM gmf_cuentas_350 g JOIN cuentas c ON c.id=g.cuenta_id "
+            + "JOIN tipos_cuenta t ON t.id=c.tipo_id WHERE NOT (" + CatalogoLocal.TIPO_CREDITO_SQL
+            + ") AND g.desde<=? AND (g.hasta IS NULL OR g.hasta>?) "
             + "AND (SELECT n.naturaleza FROM naturalezas_cuenta n WHERE n.cuenta_id=g.cuenta_id "
             + "AND n.desde<=? ORDER BY n.desde DESC LIMIT 1) IN ('DEPOSITO_ORDINARIO','CUENTA_AHORROS','CUENTA_CORRIENTE')";
         Set<String> ids = new LinkedHashSet<>();

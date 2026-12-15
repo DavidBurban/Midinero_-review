@@ -1,18 +1,21 @@
 # Historial de Mi Dinero
 
-## Review 1.7.9 · código 34
+## Review 1.7.9 · cierre de la serie 1.7 · código 35
 
 ### Añadido
-- Equivalencias locales de nombres bancarios para errores comunes de transcripción, incluidos «Neki», «Neky», «Davi Plata» y «Be Be Uve A».
-- Selección de cuenta con el tipo de producto indicado en el texto cuando existe una coincidencia. Las naturalezas de productos se consultan por fecha.
+- Equivalencias fonéticas y ortográficas para entidades colombianas. Ejemplos de registro con «15k en neki» y «30 mil por dabiplata».
+- Chips de cuentas existentes cuando el registro rápido no identifica una sola cuenta.
+- Catálogo agrupado, selector guiado de productos, control de cupo de crédito y acceso a la marca de 350 UVT desde la cuenta.
 
 ### Modificado / Mejorado
-- Alta de cuentas, avisos, movimientos de texto y registros por lotes usan las equivalencias del catálogo.
-- Al reconocer una entidad en el alta personalizada, se vuelve a sus productos para que la persona confirme.
-- SQLite 12 y las vigencias UVT permanecen iguales a Review 1.7.8. Se conservan las cuentas existentes.
+- Las compras con tarjeta de crédito quedan fuera de la estimación GMF. El producto y su vigencia se consideran en las sugerencias de cuenta.
+- La edición de entidad y producto se ofrece para cuentas sin actividad. En las cuentas con historial se conserva la edición de naturaleza por vigencia.
+- La comprobación silenciosa respeta el intervalo de seis horas y el ajuste de actualizaciones automáticas. Se preservan Estable 1.4, SQLite 12 y las vigencias UVT.
 
 ### Eliminado / Reemplazado
-- El alta personalizada deja de crear una entidad nueva para las variantes reconocidas.
+- El alta personalizada redirige las grafías conocidas a la entidad real. Las frases ambiguas dejan la cuenta sin asignar en la tarjeta de confirmación.
+
+El siguiente ciclo documentado es [Review 2.0.0](HOJA-DE-RUTA.md).
 
 ## Review 1.7.8 · código 33
 

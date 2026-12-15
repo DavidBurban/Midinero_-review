@@ -53,7 +53,7 @@ public final class Actualizaciones extends JobService {
         if (capacidades == null || !capacidades.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
         long ahora = System.currentTimeMillis();
         long previa = opciones.getLong("ultima_apertura", 0L);
-        if (ahora >= previa && ahora - previa < TimeUnit.HOURS.toMillis(6)) return;
+        if (!venceConsulta(ahora, previa)) return;
         opciones.edit().putLong("ultima_apertura", ahora).apply();
         new Thread(() -> {
             try {
@@ -62,6 +62,10 @@ public final class Actualizaciones extends JobService {
                 android.util.Log.d("MiDinero", "Comprobación silenciosa sin resultado");
             }
         }, "MiDinero-actualizacion-al-abrir").start();
+    }
+
+    static boolean venceConsulta(long ahora, long anterior) {
+        return anterior <= 0L || ahora < anterior || ahora - anterior >= TimeUnit.HOURS.toMillis(6);
     }
 
     private static void avisarConsulta(Context contexto, String origen) throws Exception {

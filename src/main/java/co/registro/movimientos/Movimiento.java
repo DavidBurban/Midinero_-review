@@ -86,7 +86,8 @@ final class Movimiento {
                 || coincideAlias(normal, "exito sas") || "exito".equals(normal)) return "Éxito";
         if (coincideAlias(normal, "uber")) return "Uber";
         if (coincideAlias(normal, "didi")) return "DiDi";
-        if (coincideAlias(normal, "rappi") && !coincideAlias(NombresBancarios.menciones(normal), "rappipay")) return "Rappi";
+        if (coincideAlias(normal, "rappi") && !coincideAlias(normal, "rappi pay")
+                && !coincideAlias(normal, "rappi pei")) return "Rappi";
         return "";
     }
 
@@ -120,10 +121,10 @@ final class Movimiento {
         if (monto.signum() <= 0 || monto.compareTo(new BigDecimal("1000000000000")) >= 0) return null;
         if (candidato.find()) return null;
 
-        normal = NombresBancarios.menciones(normal);
+        normal = NormalizadorEntidades.menciones(normal);
         String reportante = bancoConocido.isEmpty() ? entidad(BANCO_EMISOR.matcher(normal)) : bancoConocido;
         if (!bancoConocido.isEmpty()) {
-            String conocido = NombresBancarios.clave(bancoConocido);
+            String conocido = NormalizadorEntidades.clave(bancoConocido);
             if (BANCO_MENCIONADO.matcher(conocido).matches()) reportante = nombre(conocido);
         }
         Matcher cuenta = BANCO_CUENTA.matcher(normal);

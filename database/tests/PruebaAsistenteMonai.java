@@ -35,7 +35,7 @@ public final class PruebaAsistenteMonai {
         movimiento("Pagué $5.000 el 17/11/2026 a las 20:04", 500_000, GASTO, HOY.minusDays(2), "", "");
         movimiento("Recibí $1.234.567 el 2026-11-17", 123_456_700, INGRESO, HOY.minusDays(2), "", "");
         movimiento("Pasé 35 mil de Bancolombia a Nequi", 3_500_000, TRANSFERENCIA, HOY, "bancolombia", "nequi");
-        movimiento("Transferí 45k de Nu a Daviplata", 4_500_000, TRANSFERENCIA, HOY, "nu", "daviplata");
+        movimiento("Transferí 45k de Nu a Daviplata", 4_500_000, TRANSFERENCIA, HOY, "nu colombia", "daviplata");
         movimiento("Saqué de Bancolombia a Efectivo 80 lucas", 8_000_000, TRANSFERENCIA, HOY, "bancolombia", "efectivo");
         movimiento("Consigné de Efectivo hacia BBVA 100 mil", 10_000_000, TRANSFERENCIA, HOY, "efectivo", "bbva");
         movimiento("Recibiste 50k de una transferencia", 5_000_000, INGRESO);

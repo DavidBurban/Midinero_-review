@@ -1020,10 +1020,17 @@ public final class Inicio extends Activity {
     }
 
     static boolean buscarMovimiento(JSONObject item, String consulta) {
-        String datos = Movimiento.normalizarAlias(String.join(" ", item.optString("motivo"), item.optString("comercio"),
+        String original = Movimiento.normalizar(String.join(" ", item.optString("motivo"), item.optString("comercio"),
             item.optString("cuentaOrigen"), item.optString("cuentaDestino"), item.optString("banco"),
             item.optString("bancoOrigen"), item.optString("bancoDestino"), item.optString("bancoReportante"),
             item.optString("categoria")));
+        String sinCambios = Movimiento.normalizarAlias(original);
+        String normal = Movimiento.normalizarAlias(NormalizadorEntidades.menciones(original));
+        String buscada = Movimiento.normalizarAlias(NormalizadorEntidades.menciones(Movimiento.normalizar(consulta)));
+        return contienePalabras(sinCambios, consulta) || contienePalabras(normal, buscada);
+    }
+
+    private static boolean contienePalabras(String datos, String consulta) {
         for (String parte : consulta.split(" ")) if (!datos.contains(parte)) return false;
         return true;
     }
@@ -1368,7 +1375,7 @@ public final class Inicio extends Activity {
         String moneda = monedaSeleccionada;
         ArrayList<Registro.Opcion> cuentas = cuentasConFavoritas();
         cuentas.removeIf(c -> !moneda.equals(c.moneda));
-        cuentas.add(0, new Registro.Opcion(null, "Elegir cuenta"));
+        cuentas.add(0, new Registro.Opcion(null, "Sin asignar · Elegir cuenta"));
         ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
         categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
         ArrayList<FormularioLote> formularios = new ArrayList<>();
@@ -1383,9 +1390,9 @@ public final class Inicio extends Activity {
             Borrador fecha = new Borrador();
             fecha.fecha = lectura.fecha;
             Spinner de = lectura.tipo == AsistenteMonai.Tipo.INGRESO ? null
-                : selector(tarjeta, "Cuenta de origen", cuentas, indiceOpcion(cuentas, sugerencia.origen));
+                : selectorCuentaAsistente(tarjeta, "Cuenta de origen", cuentas, sugerencia.origen);
             Spinner a = lectura.tipo == AsistenteMonai.Tipo.GASTO ? null
-                : selector(tarjeta, "Cuenta de destino", cuentas, indiceOpcion(cuentas, sugerencia.destino));
+                : selectorCuentaAsistente(tarjeta, "Cuenta de destino", cuentas, sugerencia.destino);
             Spinner categoria = selector(tarjeta, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
             EditText motivo = campo(tarjeta, "Motivo", sugerencia.motivo, false);
             controlesFecha(tarjeta, fecha);
@@ -1441,6 +1448,35 @@ public final class Inicio extends Activity {
         });
     }
 
+    private Spinner selectorCuentaAsistente(LinearLayout caja, String etiqueta, ArrayList<Registro.Opcion> cuentas,
+                                            String sugerida) {
+        int inicial = indiceOpcion(cuentas, sugerida);
+        Spinner selector = selector(caja, etiqueta, cuentas, inicial);
+        if (cuentas.size() <= 1) return selector;
+        android.widget.HorizontalScrollView carril = new android.widget.HorizontalScrollView(this);
+        LinearLayout chips = new LinearLayout(this);
+        carril.addView(chips);
+        carril.setContentDescription("Elegir " + etiqueta.toLowerCase(COLOMBIA));
+        caja.addView(carril, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 1; i < cuentas.size(); i++) {
+            int indice = i;
+            Button chip = accion(cuentas.get(i).nombre, false, () -> selector.setSelection(indice));
+            LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-2, -2);
+            espacio.setMarginEnd(dp(6));
+            chips.addView(chip, espacio);
+        }
+        carril.setVisibility(inicial == 0 ? View.VISIBLE : View.GONE);
+        selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> padre, View vista, int posicion, long id) {
+                carril.setVisibility(posicion == 0 ? View.VISIBLE : View.GONE);
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> padre) {
+                carril.setVisibility(View.VISIBLE);
+            }
+        });
+        return selector;
+    }
+
     private void confirmarAsistente(AsistenteMonai.Interpretacion lectura, String frase, String moneda) {
         Registro.SugerenciaAsistente sugerencia = Registro.sugerirAsistente(this, lectura, frase, moneda);
         Borrador borrador = new Borrador();
@@ -1448,7 +1484,7 @@ public final class Inicio extends Activity {
         borrador.medio = Movimiento.canalDePago(frase);
         ArrayList<Registro.Opcion> cuentas = cuentasConFavoritas();
         cuentas.removeIf(c -> !moneda.equals(c.moneda));
-        cuentas.add(0, new Registro.Opcion(null, "Elegir cuenta"));
+        cuentas.add(0, new Registro.Opcion(null, "Sin asignar · Elegir cuenta"));
         Registro.Opcion externa = new Registro.Opcion(null, "Cuenta externa", moneda, false);
         ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
         categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
@@ -1463,10 +1499,10 @@ public final class Inicio extends Activity {
         EditText monto = campo(campos, "Monto", BigDecimal.valueOf(lectura.montoCent, 2).stripTrailingZeros().toPlainString(), true);
         LinearLayout bloqueOrigen = campos();
         campos.addView(bloqueOrigen);
-        Spinner origen = selector(bloqueOrigen, "Cuenta de origen", cuentas, indiceOpcion(cuentas, sugerencia.origen));
+        Spinner origen = selectorCuentaAsistente(bloqueOrigen, "Cuenta de origen", cuentas, sugerencia.origen);
         LinearLayout bloqueDestino = campos();
         campos.addView(bloqueDestino);
-        Spinner destino = selector(bloqueDestino, "Cuenta de destino", cuentas, indiceOpcion(cuentas, sugerencia.destino));
+        Spinner destino = selectorCuentaAsistente(bloqueDestino, "Cuenta de destino", cuentas, sugerencia.destino);
         Spinner categoria = selector(campos, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
         texto(campos, "Motivo", 14, cristal.tinta, true);
         EditText motivo = campo(campos, "Escribe el motivo", sugerencia.motivo, false);
@@ -2596,14 +2632,24 @@ public final class Inicio extends Activity {
     private void mostrarDetalleCuenta(CuentasLocales.Saldo cuenta) {
         LinearLayout ficha = campos();
         LinearLayout resumen = tarjetaPagina(ficha, 16);
-        texto(resumen, "Saldo registrado · " + cuenta.moneda, 14, cristal.gris, true);
-        texto(resumen, saldoVisible(cuenta.total, cuenta.moneda), 26, cristal.tinta, true);
-        texto(resumen, "Apartado · " + saldoVisible(cuenta.reservado, cuenta.moneda), 14, cristal.gris, false);
-        texto(resumen, "Libre · " + saldoVisible(cuenta.total - cuenta.reservado, cuenta.moneda),
-            15, cristal.tinta, true);
+        if (cuenta.credito) {
+            long usado = cuenta.creditoUsado();
+            texto(resumen, "Tarjeta de crédito · " + cuenta.moneda, 14, cristal.gris, true);
+            texto(resumen, "Cupo usado · " + saldoVisible(usado, cuenta.moneda), 23, cristal.tinta, true);
+            texto(resumen, cuenta.limite == null ? "Configura el cupo para consultar el disponible"
+                : "Cupo disponible · " + saldoVisible(cuenta.creditoDisponible(), cuenta.moneda),
+                15, cristal.gris, false);
+            texto(resumen, "Compras sin estimación de GMF. El cupo usa tu saldo registrado.", 14, cristal.gris, false);
+        } else {
+            texto(resumen, "Saldo registrado · " + cuenta.moneda, 14, cristal.gris, true);
+            texto(resumen, saldoVisible(cuenta.total, cuenta.moneda), 26, cristal.tinta, true);
+            texto(resumen, "Apartado · " + saldoVisible(cuenta.reservado, cuenta.moneda), 14, cristal.gris, false);
+            texto(resumen, "Libre · " + saldoVisible(cuenta.total - cuenta.reservado, cuenta.moneda),
+                15, cristal.tinta, true);
+        }
         if (!cuenta.activa) texto(resumen, "Archivada", 14, cristal.gris, false);
 
-        if (cuenta.limite != null && cuenta.total > cuenta.limite && !privacidad().getBoolean("ocultar_montos", false))
+        if (!cuenta.credito && cuenta.limite != null && cuenta.total > cuenta.limite && !privacidad().getBoolean("ocultar_montos", false))
             texto(resumen, "Saldo por encima de tu límite", 14, cristal.ambar, true);
         LocalDate hoy = LocalDate.now(Registro.BOGOTA);
         NaturalezaCuenta naturaleza = PoliticaCuentas.naturaleza(this, cuenta.id, hoy);
@@ -2627,7 +2673,7 @@ public final class Inicio extends Activity {
             if (cuenta.efectivo && CatalogoLocal.COP.equals(cuenta.moneda)) {
                 enlaceAjustes(actividad, "Contar billetes y monedas", null, () -> arqueoEfectivo(cuenta));
             }
-            if (!cuenta.efectivo) {
+            if (!cuenta.efectivo && !cuenta.credito) {
                 enlaceAjustes(actividad, "Retirar a efectivo", null, () -> puenteEfectivo(cuenta, true));
                 enlaceAjustes(actividad, "Consignar desde efectivo", null, () -> puenteEfectivo(cuenta, false));
                 enlaceAjustes(actividad, "Registrar comisión bancaria", null,
@@ -2642,12 +2688,16 @@ public final class Inicio extends Activity {
             enlaceAjustes(bolsillos, bolsillo.nombre, saldoVisible(bolsillo.monto, cuenta.moneda),
                 () -> editarBolsillo(cuenta, bolsillo));
         }
-        if (cuenta.activa) enlaceAjustes(bolsillos, "Crear bolsillo", null, () -> editarBolsillo(cuenta, null));
+        if (cuenta.activa && !cuenta.credito) enlaceAjustes(bolsillos, "Crear bolsillo", null, () -> editarBolsillo(cuenta, null));
 
         LinearLayout ajustesCuenta = grupoAjustes(ficha, "Ajustes de la cuenta");
         enlaceAjustes(ajustesCuenta, "Saldo de apertura", cuenta.inicio,
             () -> editarSaldoCuenta(cuenta));
-        if (!cuenta.efectivo && CatalogoLocal.COP.equals(cuenta.moneda)) {
+        if (cuenta.activa && CatalogoLocal.permiteCambiarProducto(this, cuenta.id)) {
+            enlaceAjustes(ajustesCuenta, "Editar entidad y producto", null,
+                () -> formularioCuenta("", null, cuenta));
+        }
+        if (!cuenta.efectivo && !cuenta.credito && CatalogoLocal.COP.equals(cuenta.moneda)) {
             enlaceAjustes(ajustesCuenta, "Naturaleza de la cuenta",
                 naturaleza == null ? "Por confirmar" : naturaleza.toString(), () -> editarNaturaleza(cuenta, naturaleza));
             EntidadFinanciera entidad = CatalogoLocal.entidadCuenta(this, cuenta.id);
@@ -2656,8 +2706,13 @@ public final class Inicio extends Activity {
                 enlaceAjustes(ajustesCuenta, "Cambiar a " + migracion, null, () -> migrarNaturaleza(cuenta, migracion));
             }
         }
+        if (cuenta.activa && PoliticaCuentas.admiteMarca350(naturaleza)) {
+            boolean marcada = PoliticaCuentas.marcasOrdinarias(this, hoy).contains(cuenta.id);
+            enlaceAjustes(ajustesCuenta, "Exención estimada de 4×1000", marcada ? "Marcada · 350 UVT" : "Gravada desde el primer peso",
+                () -> marcarExentaDesdeCuenta(cuenta, marcada));
+        }
         if (cuenta.activa) {
-            enlaceAjustes(ajustesCuenta, "Prioridad y límite", null, () -> configurarCuenta(cuenta));
+            enlaceAjustes(ajustesCuenta, cuenta.credito ? "Prioridad y cupo de crédito" : "Prioridad y límite", null, () -> configurarCuenta(cuenta));
             enlaceAjustes(ajustesCuenta, "Subir en el orden", null, () -> {
                 CuentasLocales.reordenar(this, cuenta.id, -1);
                 detalleCuenta(cuenta.id);
@@ -2892,6 +2947,20 @@ public final class Inicio extends Activity {
             }).show();
     }
 
+    private void marcarExentaDesdeCuenta(CuentasLocales.Saldo cuenta, boolean marcada) {
+        new DialogoPrivado().setTitle(marcada ? "Quitar marca de exención" : "Marcar cuenta exenta")
+            .setMessage(marcada ? "Las salidas nuevas de esta cuenta se estimarán con GMF desde el primer peso."
+                : "La app usará esta cuenta para la estimación de 350 UVT y reemplazará la marca anterior.")
+            .setNegativeButton("Cancelar", null).setPositiveButton("Confirmar", (d, w) -> {
+                try {
+                    PoliticaCuentas.cambiarMarca(this, marcada ? null : cuenta.id);
+                    detalleCuenta(cuenta.id);
+                } catch (IllegalArgumentException error) {
+                    avisoModal("Revisa la cuenta", error.getMessage());
+                }
+            }).show();
+    }
+
     private void configurarCuenta(CuentasLocales.Saldo cuenta) {
         LinearLayout ficha = campos();
         CheckBox secundaria = new CheckBox(this);
@@ -2899,7 +2968,7 @@ public final class Inicio extends Activity {
         secundaria.setChecked(cuenta.secundaria);
         secundaria.setEnabled(!cuenta.efectivo);
         ficha.addView(secundaria);
-        EditText limite = campo(ficha, "Saldo máximo recomendado", cuenta.limite == null ? "" : valorEditable(cuenta.limite), true);
+        EditText limite = campo(ficha, cuenta.credito ? "Cupo total de crédito" : "Saldo máximo recomendado", cuenta.limite == null ? "" : valorEditable(cuenta.limite), true);
         AlertDialog dialogo = new DialogoPrivado().setTitle("Prioridad y límite").setView(envolver(ficha))
             .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -3644,73 +3713,155 @@ public final class Inicio extends Activity {
     }
 
     private void dialogoNuevaCuenta(String sugerida, String bancoInicial) {
+        formularioCuenta(sugerida, bancoInicial, null);
+    }
+
+    private void formularioCuenta(String sugerida, String bancoInicial, CuentasLocales.Saldo anterior) {
         LinearLayout caja = campos();
         ArrayList<EntidadFinanciera> entidades = CatalogoLocal.entidadesFinancieras(this);
         entidades.add(CatalogoLocal.personalizada());
-        int inicial = sugerida.isEmpty() ? 0 : entidades.size() - 1;
-        EntidadFinanciera sugeridaExistente = sugerida.isEmpty() ? null : CatalogoLocal.identificarEntidad(this, sugerida);
-        String bancoPreferido = bancoInicial == null && sugeridaExistente != null ? sugeridaExistente.id : bancoInicial;
-        if (bancoPreferido != null) {
-            for (int i = 0; i < entidades.size(); i++) if (bancoPreferido.equals(entidades.get(i).id)) inicial = i;
+        EntidadFinanciera actual = anterior == null
+            ? (sugerida.isEmpty() ? null : CatalogoLocal.identificarEntidad(this, sugerida))
+            : CatalogoLocal.entidadCuenta(this, anterior.id);
+        if (bancoInicial != null) {
+            for (EntidadFinanciera e : entidades) if (bancoInicial.equals(e.id)) actual = e;
         }
-        Spinner entidad = selector(caja, "Entidad en Colombia", entidades, inicial);
-        TextView marca = texto(caja, "", 14, cristal.gris, true);
-        LinearLayout opcionesProducto = campos();
-        opcionesProducto.setPadding(0, 0, 0, 0);
-        caja.addView(opcionesProducto);
-        Spinner tipo = selector(opcionesProducto, "Tipo de producto", new ArrayList<Registro.Opcion>(), 0);
+        if (actual != null && actual.id != null) {
+            String id = actual.id;
+            if (entidades.stream().noneMatch(e -> id.equals(e.id))) actual = CatalogoLocal.personalizada();
+        }
+        if (actual == null) actual = sugerida.isEmpty() ? entidades.get(0) : CatalogoLocal.personalizada();
+        EntidadFinanciera elegidaInicial = actual;
+        ArrayList<EntidadFinanciera.Grupo> grupos = new ArrayList<>();
+        for (EntidadFinanciera.Grupo grupo : EntidadFinanciera.Grupo.values())
+            if (entidades.stream().anyMatch(e -> e.grupo() == grupo)) grupos.add(grupo);
+        Spinner grupo = selector(caja, "Grupo de entidades", grupos, grupos.indexOf(actual.grupo()));
+        Spinner entidad = selector(caja, "Entidad en Colombia", new ArrayList<EntidadFinanciera>(), 0);
         LinearLayout especial = campos();
         especial.setPadding(0, 0, 0, 0);
         caja.addView(especial);
         EditText otraEntidad = campo(especial, "Nombre de la entidad", sugerida, false);
         EditText otroTipo = campo(especial, "Tipo de cuenta o producto", "", false);
-        EditText nombre = campo(caja, "Nombre de la cuenta", "", false);
-        EditText moneda = campo(caja, "Moneda, ej. COP", CatalogoLocal.COP, false);
-        LinearLayout tiposLegales = campos();
-        tiposLegales.setPadding(0, 0, 0, 0);
-        caja.addView(tiposLegales);
-        Spinner naturalezaCuenta = selector(tiposLegales, "Naturaleza de la cuenta",
-            new ArrayList<NaturalezaCuenta>(), 0);
-        boolean esMayorDeEdad = PoliticaCuentas.esMayorDeEdad(this);
-        Runnable actualizar = () -> {
-            EntidadFinanciera elegida = (EntidadFinanciera) entidad.getSelectedItem();
-            if (elegida == null) return;
-            boolean personalizada = elegida.id == null;
-            boolean aplica = CatalogoLocal.COP.equalsIgnoreCase(moneda.getText().toString().trim())
-                && elegida.perfil != EntidadFinanciera.Perfil.EFECTIVO;
-            List<NaturalezaCuenta> opciones = elegida.permitidas(esMayorDeEdad);
-            opcionesSelector(naturalezaCuenta, opciones);
-            tiposLegales.setVisibility(aplica ? View.VISIBLE : View.GONE);
-            especial.setVisibility(personalizada ? View.VISIBLE : View.GONE);
-            opcionesProducto.setVisibility(!personalizada && (!aplica || elegida.perfil == EntidadFinanciera.Perfil.PERSONALIZADA)
-                ? View.VISIBLE : View.GONE);
-            if (!personalizada) opcionesSelector(tipo, CatalogoLocal.tipos(this, elegida.id));
-            marca.setText(elegida.toString());
-            marca.setTextColor(Color.parseColor(elegida.color));
+        String alias = anterior == null ? "" : CatalogoLocal.aliasCuenta(this, anterior.id);
+        EditText nombre = campo(caja, "Nombre de la cuenta", alias, false);
+        EditText moneda = campo(caja, "Moneda, ej. COP", anterior == null ? CatalogoLocal.COP : anterior.moneda, false);
+        LinearLayout productos = campos();
+        productos.setPadding(0, 0, 0, 0);
+        caja.addView(productos);
+        Spinner producto = selector(productos, "Tipo de producto", new ArrayList<String>(), 0);
+        LinearLayout productoOtro = campos();
+        productoOtro.setPadding(0, 0, 0, 0);
+        caja.addView(productoOtro);
+        Spinner tipoOtro = selector(productoOtro, "Producto del catálogo", new ArrayList<Registro.Opcion>(), 0);
+        EditText cupo = campo(caja, "Cupo total de crédito (opcional)",
+            anterior == null || anterior.limite == null || !anterior.credito ? "" : valorEditable(anterior.limite), true);
+        CheckBox exenta = new CheckBox(this);
+        exenta.setText("Marcar como única cuenta exenta en Mi Dinero (350 UVT)");
+        caja.addView(exenta);
+        TextView explicacion = texto(caja, "", 14, cristal.gris, false);
+        boolean mayor = PoliticaCuentas.esMayorDeEdad(this);
+        ArrayList<NaturalezaCuenta> naturalezas = new ArrayList<>();
+        EntidadFinanciera.Grupo[] grupoCargado = {null};
+
+        Runnable explicar = () -> {
+            EntidadFinanciera e = (EntidadFinanciera) entidad.getSelectedItem();
+            if (e == null) return;
+            int posicion = producto.getSelectedItemPosition();
+            boolean credito = CatalogoLocal.PRODUCTO_CREDITO.equals(producto.getSelectedItem())
+                || (tipoOtro.getSelectedItem() instanceof Registro.Opcion && productoOtro.getVisibility() == View.VISIBLE
+                    && CatalogoLocal.PRODUCTO_CREDITO.equals(((Registro.Opcion) tipoOtro.getSelectedItem()).nombre));
+            NaturalezaCuenta naturaleza = posicion >= 0 && posicion < naturalezas.size() ? naturalezas.get(posicion) : null;
+            boolean marca = !credito && CatalogoLocal.COP.equalsIgnoreCase(moneda.getText().toString().trim())
+                && PoliticaCuentas.admiteMarca350(naturaleza);
+            cupo.setVisibility(credito ? View.VISIBLE : View.GONE);
+            exenta.setVisibility(marca ? View.VISIBLE : View.GONE);
+            if (!marca) exenta.setChecked(false);
+            if (credito) explicacion.setText("Compras sin GMF. El cupo usado se estima con los movimientos registrados.");
+            else if (e.perfil == EntidadFinanciera.Perfil.EFECTIVO) explicacion.setText("Efectivo o caja menor · sin GMF.");
+            else if (naturaleza == NaturalezaCuenta.DEPOSITO_BAJO_MONTO)
+                explicacion.setText("Estimación de exención de 65 UVT al mes y aviso del tope operativo de 210,50 UVT.");
+            else if (marca) explicacion.setText(exenta.isChecked()
+                ? "Usa la exención estimada de 350 UVT en esta cuenta. Reemplaza la marca anterior."
+                : "GMF estimado desde el primer peso retirado. Marca la casilla si corresponde a tu cuenta exenta.");
+            else explicacion.setText("");
         };
-        entidad.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onNothingSelected(android.widget.AdapterView<?> padre) {}
-            @Override public void onItemSelected(android.widget.AdapterView<?> padre, View vista, int posicion, long id) {
-                actualizar.run();
+        Runnable actualizarProducto = () -> {
+            EntidadFinanciera e = (EntidadFinanciera) entidad.getSelectedItem();
+            if (e == null) return;
+            boolean personalizada = e.id == null;
+            boolean enCop = CatalogoLocal.COP.equalsIgnoreCase(moneda.getText().toString().trim());
+            boolean efectivo = e.perfil == EntidadFinanciera.Perfil.EFECTIVO;
+            boolean guiado = enCop && !efectivo;
+            naturalezas.clear();
+            ArrayList<String> nombres = new ArrayList<>();
+            if (guiado) {
+                naturalezas.addAll(e.permitidas(mayor));
+                for (NaturalezaCuenta n : naturalezas) nombres.add(n.toString());
+                if (e.ofreceCredito(mayor)) nombres.add(CatalogoLocal.PRODUCTO_CREDITO);
             }
+            opcionesSelector(producto, nombres);
+            if (anterior != null && java.util.Objects.equals(e.id, elegidaInicial.id) && guiado) {
+                NaturalezaCuenta vigente = PoliticaCuentas.naturaleza(this, anterior.id, LocalDate.now(Registro.BOGOTA));
+                int preseleccion = anterior.credito ? nombres.indexOf(CatalogoLocal.PRODUCTO_CREDITO)
+                    : naturalezas.indexOf(vigente);
+                if (preseleccion >= 0) producto.setSelection(preseleccion);
+            }
+            productos.setVisibility(guiado ? View.VISIBLE : View.GONE);
+            especial.setVisibility(personalizada ? View.VISIBLE : View.GONE);
+            otroTipo.setVisibility(personalizada ? View.VISIBLE : View.GONE);
+            productoOtro.setVisibility(!personalizada && !efectivo && (!guiado
+                || e.perfil == EntidadFinanciera.Perfil.PERSONALIZADA) ? View.VISIBLE : View.GONE);
+            if (!personalizada) opcionesSelector(tipoOtro, CatalogoLocal.tipos(this, e.id));
+            explicar.run();
+        };
+        java.util.function.Consumer<EntidadFinanciera> seleccionarEntidad = preferida -> {
+            EntidadFinanciera.Grupo seleccionado = (EntidadFinanciera.Grupo) grupo.getSelectedItem();
+            if (preferida != null) seleccionado = preferida.grupo();
+            if (seleccionado == null) return;
+            grupoCargado[0] = seleccionado;
+            ArrayList<EntidadFinanciera> lista = new ArrayList<>();
+            int indice = 0;
+            for (EntidadFinanciera candidata : entidades) if (candidata.grupo() == seleccionado) {
+                if (preferida != null && java.util.Objects.equals(preferida.id, candidata.id)) indice = lista.size();
+                lista.add(candidata);
+            }
+            opcionesSelector(entidad, lista);
+            entidad.setSelection(indice);
+            actualizarProducto.run();
+        };
+        alSeleccionar(grupo, () -> {
+            if (grupo.getSelectedItem() != grupoCargado[0]) seleccionarEntidad.accept(null);
         });
+        alSeleccionar(entidad, actualizarProducto);
+        alSeleccionar(producto, explicar);
+        alSeleccionar(tipoOtro, explicar);
+        exenta.setOnCheckedChangeListener((vista, marcada) -> explicar.run());
+        boolean[] eraCop = {CatalogoLocal.COP.equalsIgnoreCase(moneda.getText().toString().trim())};
         moneda.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int inicio, int cantidad, int despues) {}
-            @Override public void onTextChanged(CharSequence s, int inicio, int antes, int cantidad) { actualizar.run(); }
-            @Override public void afterTextChanged(android.text.Editable entrada) {}
+            @Override public void beforeTextChanged(CharSequence s, int i, int n, int d) {}
+            @Override public void onTextChanged(CharSequence s, int i, int a, int n) {
+                boolean esCop = CatalogoLocal.COP.equalsIgnoreCase(s.toString().trim());
+                if (eraCop[0] != esCop) {
+                    eraCop[0] = esCop;
+                    actualizarProducto.run();
+                }
+            }
+            @Override public void afterTextChanged(android.text.Editable e) {}
         });
-        actualizar.run();
-        AlertDialog dialogo = new DialogoPrivado().setTitle("Nueva cuenta").setView(envolver(caja))
-            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+        seleccionarEntidad.accept(actual);
+        AlertDialog dialogo = new DialogoPrivado().setTitle(anterior == null ? "Nueva cuenta" : "Editar entidad y producto")
+            .setView(envolver(caja)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            EntidadFinanciera elegida = (EntidadFinanciera) entidad.getSelectedItem();
-            if (elegida.id == null) {
+            EntidadFinanciera e = (EntidadFinanciera) entidad.getSelectedItem();
+            if (e == null) return;
+            if (e.id == null) {
                 EntidadFinanciera conocida = CatalogoLocal.identificarEntidad(this, otraEntidad.getText().toString());
                 if (conocida != null) {
-                    for (int i = 0; i < entidades.size(); i++) {
-                        if (conocida.id.equals(entidades.get(i).id)) {
-                            entidad.setSelection(i);
-                            Toast.makeText(this, "Identifiqué " + conocida.nombre + ". Revisa el producto antes de guardar.",
+                    for (EntidadFinanciera existente : entidades) {
+                        if (conocida.id.equals(existente.id)) {
+                            grupo.setSelection(grupos.indexOf(existente.grupo()));
+                            seleccionarEntidad.accept(existente);
+                            Toast.makeText(this, "Identifiqué " + conocida.nombre + ". Confirma el producto.",
                                 Toast.LENGTH_LONG).show();
                             return;
                         }
@@ -3719,24 +3870,39 @@ public final class Inicio extends Activity {
                     return;
                 }
             }
-            Registro.Opcion producto = opcionesProducto.getVisibility() == View.VISIBLE
-                ? (Registro.Opcion) tipo.getSelectedItem() : null;
-            NaturalezaCuenta elegidaNaturaleza = tiposLegales.getVisibility() == View.VISIBLE
-                ? (NaturalezaCuenta) naturalezaCuenta.getSelectedItem() : null;
-            if (elegida.id != null && producto == null && elegidaNaturaleza == null) {
-                avisoModal("Tipo de cuenta", "Elige el tipo de producto.");
+            int indice = producto.getSelectedItemPosition();
+            NaturalezaCuenta naturaleza = productos.getVisibility() == View.VISIBLE && indice >= 0 && indice < naturalezas.size()
+                ? naturalezas.get(indice) : null;
+            boolean credito = productos.getVisibility() == View.VISIBLE
+                && CatalogoLocal.PRODUCTO_CREDITO.equals(producto.getSelectedItem());
+            Registro.Opcion otro = productoOtro.getVisibility() == View.VISIBLE ? (Registro.Opcion) tipoOtro.getSelectedItem() : null;
+            String tipoEscrito = e.id == null ? otroTipo.getText().toString() : "";
+            String valor = cupo.getText().toString().trim();
+            Long limite = cupo.getVisibility() == View.VISIBLE ? leerMonto(valor, false) : null;
+            if (cupo.getVisibility() == View.VISIBLE && limite == null && !valor.isEmpty()) {
+                cupo.setError("Escribe un cupo positivo o deja el campo vacío");
                 return;
             }
             try {
-                CatalogoLocal.crearCuenta(this, producto == null ? null : producto.id, otraEntidad.getText().toString(),
-                    otroTipo.getText().toString(), nombre.getText().toString(), moneda.getText().toString(),
-                    elegidaNaturaleza, elegida.id);
+                CatalogoLocal.guardarCuenta(this, anterior == null ? null : anterior.id,
+                    otro == null ? null : otro.id, otraEntidad.getText().toString(), tipoEscrito,
+                    nombre.getText().toString(), moneda.getText().toString(), naturaleza, e.id, credito,
+                    limite, exenta.getVisibility() == View.VISIBLE && exenta.isChecked());
                 dialogo.dismiss();
-                mostrarCuentas();
-                Toast.makeText(this, "Cuenta añadida", Toast.LENGTH_SHORT).show();
+                if (anterior == null) mostrarCuentas();
+                else detalleCuenta(anterior.id);
             } catch (IllegalArgumentException | android.database.sqlite.SQLiteException error) {
                 avisoModal("Revisa los datos", error instanceof IllegalArgumentException
                     ? error.getMessage() : "No se pudo guardar esa cuenta.");
+            }
+        });
+    }
+
+    private void alSeleccionar(Spinner selector, Runnable accion) {
+        selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onNothingSelected(android.widget.AdapterView<?> padre) {}
+            @Override public void onItemSelected(android.widget.AdapterView<?> padre, View vista, int posicion, long id) {
+                accion.run();
             }
         });
     }
@@ -4369,8 +4535,9 @@ public final class Inicio extends Activity {
             && destino.id != null && !destino.efectivo;
     }
 
-    private static boolean evaluarGmf(Borrador borrador, Registro.Opcion origen, String moneda) {
-        return CatalogoLocal.COP.equals(moneda) && borrador.tipo != 1 && !origen.efectivo;
+    private boolean evaluarGmf(Borrador borrador, Registro.Opcion origen, String moneda) {
+        return CatalogoLocal.COP.equals(moneda) && borrador.tipo != 1 && !origen.efectivo
+            && !("gasto".equals(borrador.tipoGuardado()) && CatalogoLocal.esCredito(this, origen.id));
     }
 
     private void pasoMotivo(Borrador borrador, Registro.Opcion origen, Registro.Opcion destino) {

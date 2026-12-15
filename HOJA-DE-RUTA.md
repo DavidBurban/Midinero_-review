@@ -75,3 +75,7 @@ Review y se promueve a Estable tras verificarlo en Android.
 | Comercios reconocidos, comparación mensual, PSE, accesos para clasificar Uber/DiDi/Rappi, fecha flexible y prueba de avisos sin guardar | Modo conductor completo, gastos operativos, servicios por plataforma, factura dividida, sucursales, propinas y recargos, descuentos y cashback, alertas por cadena |
 | Bandeja de pendientes, filtros de avisos y reglas personalizadas existentes | Ampliar formatos con muestras reales, importación de extractos, alertas y agrupación múltiple, registro opcional de avisos, detección de cobros repetidos en un canal |
 | Cierre de meses terminados, respaldos SQLite versionados | Rango personalizado de exportación y diagnóstico de la base, reto de días sin gastos, dependencia digital y ranking de plataformas |
+
+## Review 2.0.0
+
+La 1.7.9 cierra la serie 1.7. El salto anual de 2027 retoma la estabilidad, la compatibilidad de respaldos y el flujo de compilación y publicación.

@@ -114,7 +114,7 @@ clave original. Sin fuentes publicadas la app sigue funcionando localmente.
 | Canal | Nombre de la app | Versión | Código Android |
 |---|---|---|---:|
 | Estable | Mi Dinero | 1.4 | 16 |
-| Review | Mi Dinero Review | 1.7.9 | 34 |
+| Review | Mi Dinero Review | 1.7.9 | 35 |
 
 Estable 1.4 se compila con la instantánea del tag `v1.4.0-preview` y
 el identificador `co.registro.movimientos`. Incluye los atajos, la calculadora,
@@ -383,14 +383,10 @@ enero de 2027 al 1 de enero de 2028 excluido. El valor de $52.374 COP
 continúa para 2026 y los ajustes personalizados por año conservan su
 prioridad. El valor de referencia procede de un proyecto de resolución.
 
-## Review 1.7.9
+## Review 1.7.9 · cierre de la serie 1.7
 
-- El reconocimiento local entiende variantes de texto como «Neki» y «Neky»
-  para Nequi, «Davi Plata» para DaviPlata y «Be Be Uve A» para BBVA. Se aplica
-  a avisos, comprobantes y frases del registro rápido.
-- Al escribir el nombre de una entidad conocida en «Otra entidad personalizada»,
-  el formulario vuelve al catálogo y deja revisar sus productos antes de guardar.
-- Para sugerir una cuenta, el asistente usa la entidad y, si el texto lo indica,
-  el tipo de producto vigente en la fecha del movimiento. Conserva la confirmación
-  manual del movimiento.
-- Se conserva SQLite 12, con las mismas vigencias UVT y datos históricos.
+- Escribe «15k en neki» o «30 mil por dabiplata». El registro, los avisos y la búsqueda reconocen las equivalencias del catálogo. Si la cuenta queda sin asignar, elige una de tus cuentas con los chips.
+- El alta ordena el catálogo local por bancos, neobancos y billeteras, cooperativas, efectivo y otras entidades. Para cuentas con historial, cambia la naturaleza desde el detalle para conservar la fecha del cambio. Las cuentas sin actividad permiten editar entidad y producto.
+- Los depósitos de bajo monto conservan la estimación de 65 UVT y el aviso de 210,50 UVT. La marca de 350 UVT se ofrece en los productos en COP que la admiten. Es una estimación local.
+- Las compras con tarjeta de crédito no generan una estimación GMF. El cupo usado se calcula con la deuda registrada y el disponible con el cupo que configures en la cuenta.
+- SQLite 12, las vigencias UVT y Estable 1.4 se conservan. Review usa el código 35 para permitir instalar el cierre encima de la compilación 34.
