@@ -24,9 +24,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Compilar ambas ediciones y ejecutar las pruebas de escritorio
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
           bash gradlew --no-daemon assembleReviewRelease assembleEstableRelease
           export PYTHONDONTWRITEBYTECODE=1
           python -m unittest discover -s database/tests -v
