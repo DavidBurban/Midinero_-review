@@ -5,10 +5,14 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.NotificationManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -33,6 +37,8 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDate;
@@ -58,11 +64,14 @@ public final class Inicio extends Activity {
     private static final int REQ_EXPORTAR_CSV_CUENTA = 105;
     private static final int REQ_COMPROBANTE_ASISTENTE = 106;
     private static final int REQ_EXPORTAR_PDF = 107;
+    private static final int REQ_GUARDAR_QR_APOYO = 108;
+    private static final String NOMBRE_QR_APOYO = "IMG_0553.png";
+    private static final String ARCHIVO_QR_APOYO = "donaciones/" + NOMBRE_QR_APOYO;
     private static final int[] COLORES_AZULES = {0xff2563eb, 0xff0284c7, 0xff5865dc, 0xff1680a4, 0xff546fbb};
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
     private static final String ACCION_RAPIDA = "co.registro.movimientos.REGISTRO_RAPIDO";
-    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO }
+    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
@@ -338,6 +347,9 @@ public final class Inicio extends Activity {
             return;
         }
         switch (paginaActual) {
+            case QR_APOYO:
+                apoyarProyecto();
+                break;
             case APP:
             case DIRECTORIO:
             case APOYO:
@@ -374,6 +386,9 @@ public final class Inicio extends Activity {
 
     private void restaurarPagina(Pagina pagina, String id) {
         switch (pagina) {
+            case QR_APOYO:
+                mostrarQrApoyo();
+                break;
             case APOYO:
                 apoyarProyecto();
                 break;
@@ -477,7 +492,9 @@ public final class Inicio extends Activity {
             return;
         }
         Uri uri = data.getData();
-        if (requestCode == REQ_CARPETA_RESPALDO) {
+        if (requestCode == REQ_GUARDAR_QR_APOYO) {
+            exportarQrApoyo(uri);
+        } else if (requestCode == REQ_CARPETA_RESPALDO) {
             try {
                 int permisos = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -1215,6 +1232,10 @@ public final class Inicio extends Activity {
     private void mostrarPagina(Pagina pagina, String id, String titulo, LinearLayout ficha) {
         LinearLayout marco = marcoPagina(pagina, id, titulo);
         int margen = margenPortada();
+        if (pagina == Pagina.APOYO) {
+            int ancho = getResources().getConfiguration().screenWidthDp;
+            margen = dp(Math.max(18, (ancho - 840) / 2));
+        }
         ficha.setPadding(margen, dp(12), margen, dp(24));
         lectura = envolver(ficha);
         marco.addView(lectura, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -3557,7 +3578,7 @@ public final class Inicio extends Activity {
     private void apoyarProyecto() {
         String llave = getString(R.string.llave_apoyo_breb);
         if (!llave.isEmpty()) {
-            apoyarPorBreB(llave);
+            mostrarApoyo(llave);
             return;
         }
         Uri enlace = Uri.parse(getString(R.string.enlace_apoyo).trim());
@@ -3576,29 +3597,132 @@ public final class Inicio extends Activity {
         alerta.show();
     }
 
-    private void apoyarPorBreB(String llave) {
+    private void mostrarApoyo(String llave) {
         LinearLayout ficha = campos();
-        LinearLayout tarjeta = tarjetaPagina(ficha, 18);
-        texto(tarjeta, "Aporte voluntario", 22, cristal.tinta, true);
-        texto(tarjeta, "Mi Dinero es gratuito. Tú eliges si quieres aportar y cuánto.", 15, cristal.gris, false);
-        texto(tarjeta, "Llave Bre-B", 14, cristal.gris, true);
-        TextView llaveVisible = texto(tarjeta, llave, 28, cristal.tinta, true);
-        llaveVisible.setTextIsSelectable(true);
-        texto(tarjeta, getString(R.string.titular_apoyo_breb), 16, cristal.tinta, true);
-        texto(tarjeta, getString(R.string.entidad_apoyo_breb), 14, cristal.gris, false);
-        accionPagina(tarjeta, "Copiar llave", true, () -> {
-            android.content.ClipboardManager portapapeles = getSystemService(android.content.ClipboardManager.class);
-            if (portapapeles == null) return;
-            portapapeles.setPrimaryClip(android.content.ClipData.newPlainText("Llave Bre-B", llave));
-            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Llave copiada", Toast.LENGTH_SHORT).show();
-        });
+        LinearLayout mensaje = tarjetaPagina(ficha, 18);
+        texto(mensaje, "Apoya el desarrollo ❤️", 23, cristal.tinta, true).setAccessibilityHeading(true);
+        texto(mensaje, "Esta aplicación es completamente gratuita. Si disfrutas utilizarla y deseas contribuir "
+            + "a su mantenimiento, desarrollo y futuras actualizaciones, puedes realizar una donación voluntaria "
+            + "de cualquier importe.", 16, cristal.gris, false);
 
-        LinearLayout instrucciones = tarjetaPagina(ficha, 16);
-        texto(instrucciones, "Cómo aportar", 16, cristal.tinta, true);
-        texto(instrucciones, "Abre la app de tu entidad, entra a Bre-B y elige enviar por llave. "
-            + "Pega la llave, verifica el nombre del titular y elige cuánto deseas enviar.",
-            15, cristal.gris, false);
-        mostrarPagina(Pagina.APOYO, "", "Apoyar el proyecto", ficha);
+        LinearLayout metodos = campos();
+        ficha.addView(metodos, new LinearLayout.LayoutParams(-1, -2));
+        android.content.res.Configuration config = getResources().getConfiguration();
+        boolean ladoALado = config.screenWidthDp >= 700 && config.fontScale < 1.4f;
+        if (ladoALado) metodos.setOrientation(LinearLayout.HORIZONTAL);
+
+        String titular = getString(R.string.titular_apoyo_breb);
+        LinearLayout dale = tarjetaPagina(metodos, 16);
+        marcaApoyo(dale, R.drawable.logo_apoyo_dale, "Dale! – Bre-B");
+        texto(dale, titular, 15, cristal.gris, false);
+        datoApoyo(dale, "Llave Bre-B", llave);
+        copiarDatoApoyo(dale, "Copiar llave", "Llave copiada", "Llave Bre-B", llave);
+        if (hayQrApoyo()) {
+            accionPagina(dale, "Ampliar código QR", false, this::mostrarQrApoyo);
+            accionPagina(dale, "Guardar código QR", false, this::guardarQrApoyo);
+        }
+        texto(dale, "Usa la llave en Bre-B desde la app de tu entidad.", 14, cristal.gris, false);
+
+        LinearLayout bancolombia = tarjetaPagina(metodos, 16);
+        marcaApoyo(bancolombia, R.drawable.logo_apoyo_bancolombia, "Bancolombia");
+        texto(bancolombia, titular, 15, cristal.gris, false);
+        String cuenta = getString(R.string.cuenta_apoyo_bancolombia);
+        datoApoyo(bancolombia, "Cuenta de ahorros", cuenta);
+        copiarDatoApoyo(bancolombia, "Copiar número de cuenta", "Número de cuenta copiado", "Cuenta de ahorros", cuenta);
+        texto(bancolombia, "Puedes transferir a esta cuenta desde la app de tu entidad.", 14, cristal.gris, false);
+
+        if (ladoALado) {
+            dale.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(0, -2, 1);
+            espacio.setMarginStart(dp(12));
+            bancolombia.setLayoutParams(espacio);
+        }
+        texto(ficha, "¡Gracias por formar parte de este proyecto!", 16, cristal.tinta, true);
+        mostrarPagina(Pagina.APOYO, "", "Apoya este proyecto", ficha);
+    }
+
+    private void marcaApoyo(LinearLayout tarjeta, int logo, String nombre) {
+        ImageView imagen = new ImageView(this);
+        imagen.setImageResource(logo);
+        imagen.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        imagen.setPadding(dp(10), dp(7), dp(10), dp(7));
+        imagen.setBackground(fondo(Color.WHITE, 12));
+        imagen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tarjeta.addView(imagen, new LinearLayout.LayoutParams(dp(150), dp(52)));
+        texto(tarjeta, nombre, 18, cristal.tinta, true).setAccessibilityHeading(true);
+    }
+
+    private void datoApoyo(LinearLayout tarjeta, String etiqueta, String dato) {
+        texto(tarjeta, etiqueta, 14, cristal.gris, true);
+        texto(tarjeta, dato, 24, cristal.tinta, true).setTextIsSelectable(true);
+    }
+
+    private void copiarDatoApoyo(LinearLayout tarjeta, String boton, String confirmacion, String etiqueta, String dato) {
+        TextView estado = new TextView(this);
+        estado.setTextSize(14);
+        estado.setTextColor(cristal.verde);
+        estado.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        estado.setVisibility(View.GONE);
+        accionPagina(tarjeta, boton, true, () -> {
+            ClipboardManager portapapeles = getSystemService(ClipboardManager.class);
+            if (portapapeles == null) return;
+            portapapeles.setPrimaryClip(ClipData.newPlainText(etiqueta, dato));
+            estado.setVisibility(View.VISIBLE);
+            estado.setText(confirmacion);
+        });
+        tarjeta.addView(estado, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private boolean hayQrApoyo() {
+        try (InputStream archivo = getAssets().open(ARCHIVO_QR_APOYO)) {
+            return archivo.read() != -1;
+        } catch (IOException error) {
+            return false;
+        }
+    }
+
+    private void mostrarQrApoyo() {
+        try (InputStream archivo = getAssets().open(ARCHIVO_QR_APOYO)) {
+            Bitmap qr = BitmapFactory.decodeStream(archivo);
+            if (qr == null) throw new IOException();
+            LinearLayout ficha = campos();
+            ImageView imagen = new ImageView(this);
+            imagen.setImageBitmap(qr);
+            imagen.setAdjustViewBounds(true);
+            imagen.setContentDescription("Código QR de Dale! para aportar por Bre-B");
+            ficha.addView(imagen, new LinearLayout.LayoutParams(-1, -2));
+            accionPagina(ficha, "Guardar código QR", true, this::guardarQrApoyo);
+            mostrarPagina(Pagina.QR_APOYO, "", "Código QR de Dale!", ficha);
+        } catch (IOException error) {
+            avisoModal("Código QR no disponible", "Puedes copiar la llave desde Apoya este proyecto.");
+        }
+    }
+
+    private void guardarQrApoyo() {
+        Intent guardar = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("image/png")
+            .putExtra(Intent.EXTRA_TITLE, NOMBRE_QR_APOYO);
+        try {
+            startActivityForResult(guardar, REQ_GUARDAR_QR_APOYO);
+        } catch (android.content.ActivityNotFoundException error) {
+            avisoModal("No se pudo abrir el selector de archivos", "Puedes volver a ampliar el código QR.");
+        }
+    }
+
+    private void exportarQrApoyo(Uri destino) {
+        new Thread(() -> {
+            try (InputStream entrada = getAssets().open(ARCHIVO_QR_APOYO);
+                 OutputStream salida = getContentResolver().openOutputStream(destino, "wt")) {
+                if (salida == null) throw new IOException();
+                byte[] buffer = new byte[8192];
+                for (int leidos; (leidos = entrada.read(buffer)) != -1;) salida.write(buffer, 0, leidos);
+            } catch (IOException | SecurityException error) {
+                avisoExportacion("No se pudo guardar el código QR");
+                return;
+            }
+            avisoExportacion("Código QR guardado");
+        }, "MiDinero-guardar-qr").start();
     }
 
     private void ajustes() {
@@ -3623,7 +3747,8 @@ public final class Inicio extends Activity {
         LinearLayout acerca = grupoAjustes(ficha, "Sobre Mi Dinero");
         enlaceAjustes(acerca, "Detalles de la app", null, this::detalles);
         enlaceAjustes(acerca, "Actualizaciones", null, this::opcionesActualizaciones);
-        enlaceAjustes(acerca, "Apoyar el proyecto", null, this::apoyarProyecto);
+        String tituloApoyo = getString(R.string.llave_apoyo_breb).isEmpty() ? "Apoyar el proyecto" : "Apoya este proyecto";
+        enlaceAjustes(acerca, tituloApoyo, null, this::apoyarProyecto);
         mostrarPagina(Pagina.AJUSTES, "", "Ajustes", ficha);
     }
 

@@ -65,10 +65,16 @@ el balance del mes, regístralo como gasto en Actividad.
 ## Código abierto y apoyo
 
 El código original de Mi Dinero se distribuye con licencia MIT.
-En Review, abre **Ajustes → Apoyar el proyecto**, copia la llave Bre-B
-`@CDBS192` y pégala en la app de tu entidad. Antes de confirmar, verifica
-que el titular sea Cristian David Burbano Sevillano y elige el monto del
-aporte. Todas las funciones de Mi Dinero están disponibles gratis.
+En Review, abre **Ajustes → Apoya este proyecto**. Puedes aportar un monto
+libre por Bre-B con la llave `@CDBS192` de dale! o transferir a la cuenta de
+ahorros Bancolombia `07787614315`. En tu entidad, verifica que el destinatario
+sea Cristian David Burbano Sevillano y elige el monto del aporte.
+
+El visor y la opción de guardar el QR se habilitan al incorporar el PNG
+original en `src/review/assets/donaciones/IMG_0553.png`. Guardar el QR copia el
+archivo incluido íntegro al destino que elijas en el selector de Android.
+Los logotipos proceden de los sitios oficiales de las entidades.
+[dale!](https://www.dale.com.co/sites/default/files/Logo.svg) · [Bancolombia](https://www.bancolombia.com/wcm/connect/a67af2d6-c768-4f4f-a33b-fd58074f7ce9/logo-bancolombia-black.svg?MOD=AJPERES)
 
 ## Copia semanal (1.2)
 
@@ -113,7 +119,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.12 | 38 |
+| Review | `co.registro.movimientos.prueba` | 1.7.13 | 39 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -139,6 +145,7 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.10 | Cupos de 4×1000 por titular, promoción del código compartido a Estable, migración SQLite 13 y envío de CSV con el menú de Android. |
 | 1.7.11 Review | Portada azul corregida, navegación flotante en las cuatro secciones principales, cambio de apariencia en la misma actividad y directorio SFC a pantalla completa. |
 | 1.7.12 Review | Donaciones voluntarias por llave Bre-B desde Ajustes. |
+| 1.7.13 Review | Pantalla de apoyo con Dale! y Bancolombia, datos copiables y visor y guardado de QR al incorporar el PNG original. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
@@ -155,15 +162,15 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.12 en GitHub
+## Publicar Review 1.7.13 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.12` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.12** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.12-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+2. Usa la etiqueta `v1.7.13` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.13** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.13-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.12
-debe mostrar compilación 38 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.13
+debe mostrar compilación 39 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 

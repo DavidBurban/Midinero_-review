@@ -1,5 +1,12 @@
 # Historial de Mi Dinero
 
+## Review 1.7.13 · código 39
+
+### Añadido
+
+- **Apoya este proyecto** muestra los aportes voluntarios por llave Bre-B de dale! y cuenta de ahorros Bancolombia, con logotipos oficiales y confirmación visual al copiar.
+- Visor y guardado de los bytes originales del QR cuando se incluye `IMG_0553.png`.
+
 ## Review 1.7.12 · código 38
 
 ### Añadido
