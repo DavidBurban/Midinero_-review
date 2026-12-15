@@ -258,7 +258,8 @@ final class Registro {
             for (int i = 0; i < contenido.length(); i++) {
                 JSONObject c = contenido.getJSONObject(i);
                 lista.add(new Compromiso(c.getString("id"), c.getString("nombre"), c.getLong("cuotaCent"),
-                    LocalDate.parse(c.getString("primera")), c.getInt("cuotas"), c.getInt("pagadas")));
+                    LocalDate.parse(c.getString("primera")), c.getInt("cuotas"), c.getInt("pagadas"),
+                    c.isNull("limite") ? null : LocalDate.parse(c.getString("limite"))));
             }
         } catch (JSONException error) {
             throw new IllegalStateException("No se pudieron leer los compromisos", error);
@@ -284,7 +285,8 @@ final class Registro {
             for (Compromiso c : lista) {
                 contenido.put(new JSONObject().put("id", c.id).put("nombre", c.nombre)
                     .put("cuotaCent", c.cuotaCent).put("primera", c.primera.toString())
-                    .put("cuotas", c.cuotas).put("pagadas", c.pagadas));
+                    .put("cuotas", c.cuotas).put("pagadas", c.pagadas)
+                    .put("limite", c.limite == null ? JSONObject.NULL : c.limite.toString()));
             }
             ContentValues valores = new ContentValues();
             valores.put("clave", "compromisos_locales");
@@ -562,6 +564,14 @@ final class Registro {
     static synchronized JSONArray listaMes(Context contexto, YearMonth mes, String moneda) {
         return consultar(contexto, " AND m.fecha>=? AND m.fecha<? AND COALESCE(mm.moneda,'COP')=?",
             new String[]{mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString(), moneda});
+    }
+
+    static synchronized JSONArray listaActividad(Context contexto, LocalDate desde, LocalDate hasta, String moneda) {
+        if (desde != null && hasta != null) {
+            return consultar(contexto, " AND m.fecha>=? AND m.fecha<=? AND COALESCE(mm.moneda,'COP')=?",
+                new String[]{desde.toString(), hasta.toString(), moneda});
+        }
+        return consultar(contexto, " AND COALESCE(mm.moneda,'COP')=?", new String[]{moneda});
     }
 
     static synchronized JSONArray listaCuenta(Context contexto, String cuenta, YearMonth mes) {
@@ -1342,10 +1352,7 @@ final class Registro {
     private static long compromisosHasta(Context contexto, YearMonth mes) {
         long suma = 0;
         for (Compromiso compromiso : compromisos(contexto)) {
-            if (compromiso.terminado()) continue;
-            long pagadosHasta = java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(compromiso.primera), mes) + 1;
-            if (compromiso.plazoFijo()) pagadosHasta = Math.min(pagadosHasta, compromiso.cuotas);
-            suma += Math.max(0L, pagadosHasta - compromiso.pagadas) * compromiso.cuotaCent;
+            suma += compromiso.pendientesHasta(mes.atEndOfMonth()) * compromiso.cuotaCent;
         }
         return suma;
     }

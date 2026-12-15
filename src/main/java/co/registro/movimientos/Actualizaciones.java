@@ -89,7 +89,7 @@ public final class Actualizaciones extends JobService {
 
     static boolean programar(Context contexto) {
         JobScheduler gestor = contexto.getSystemService(JobScheduler.class);
-        if (fuente(contexto).isEmpty()) {
+        if (fuente(contexto).isEmpty() || !datos(contexto).getBoolean("consultar_auto", false)) {
             gestor.cancel(TRABAJO);
             return false;
         }
@@ -159,7 +159,7 @@ public final class Actualizaciones extends JobService {
 
     @Override public boolean onStartJob(JobParameters parametros) {
         String fuente = fuente(this);
-        if (fuente.isEmpty()) return false;
+        if (fuente.isEmpty() || !datos(this).getBoolean("consultar_auto", false)) return false;
         Thread hilo = new Thread(() -> {
             try {
                 avisarConsulta(this, fuente);

@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -54,8 +55,7 @@ public final class Inicio extends Activity {
     private static final int REQ_CARPETA_RESPALDO = 104;
     private static final int REQ_EXPORTAR_CSV_CUENTA = 105;
     private static final int REQ_COMPROBANTE_ASISTENTE = 106;
-    private static final int REQ_DICTAR_ASISTENTE = 107;
-    private static final int REQ_MICROFONO_ASISTENTE = 108;
+    private static final int REQ_EXPORTAR_PDF = 107;
     private static final int[] COLORES_AZULES = {0xff2563eb, 0xff0284c7, 0xff5865dc, 0xff1680a4, 0xff546fbb};
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
@@ -64,12 +64,10 @@ public final class Inicio extends Activity {
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
-    private android.speech.SpeechRecognizer reconocedorAsistente;
     private boolean leyendoComprobante;
     private LinearLayout contenido;
     private ScrollView pantalla;
     private View portada;
-    private View microfonoAsistente;
     private final java.util.Map<String, Long> cifrasPortada = new java.util.HashMap<>();
     private ScrollView lectura;
     private Borrador registroEnPantalla;
@@ -78,6 +76,8 @@ public final class Inicio extends Activity {
     private String idDetalle = "";
     private String volverACuenta = "";
     private String volverAHistorial = "";
+    private String mesPdf = "";
+    private String monedaPdf = "";
     private String cuentaCsv = "";
     private String mesCsv = "";
     private int posicionInicio;
@@ -86,6 +86,15 @@ public final class Inicio extends Activity {
     private String monedaSeleccionada = CatalogoLocal.COP;
     private int filtroTipo;
     private YearMonth mesSeleccionado = YearMonth.now(Registro.BOGOTA);
+    private int periodoActividad = 2;
+    private LocalDate desdeActividad;
+    private LocalDate hastaActividad;
+    private String consultaActividad = "";
+    private LinearLayout resultadosActividad;
+    private Button botonPeriodoActividad;
+    private JSONArray datosActividad;
+    private final android.os.Handler temporizadorActividad = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable busquedaDiferida = this::representarActividad;
     private final Runnable cambios = this::mostrar;
 
     @Override protected void onCreate(Bundle estado) {
@@ -96,10 +105,18 @@ public final class Inicio extends Activity {
         RespaldoSemanal.programar(this, false);
         Actualizaciones.programar(this);
         if (estado != null) {
+            consultaActividad = estado.getString("consultaActividad", "");
+            periodoActividad = estado.getInt("periodoActividad", 2);
+            if (periodoActividad == 4) {
+                desdeActividad = LocalDate.parse(estado.getString("desdeActividad"));
+                hastaActividad = LocalDate.parse(estado.getString("hastaActividad"));
+            }
             filtroBanco = estado.getString("filtroBanco", "");
             volverACuenta = estado.getString("volverACuenta", "");
             volverAHistorial = estado.getString("volverAHistorial", "");
             cuentaCsv = estado.getString("cuentaCsv", "");
+            mesPdf = estado.getString("mesPdf", "");
+            monedaPdf = estado.getString("monedaPdf", "");
             mesCsv = estado.getString("mesCsv", "");
             monedaSeleccionada = estado.getString("moneda", CatalogoLocal.COP);
             filtroTipo = estado.getInt("filtroTipo");
@@ -150,7 +167,7 @@ public final class Inicio extends Activity {
         super.onResume();
         Registro.observar(cambios);
         cristal.halos(true);
-        Actualizaciones.comprobarAlAbrir(this);
+        if (Actualizaciones.datos(this).getBoolean("consultar_auto", false)) Actualizaciones.comprobarAlAbrir(this);
         mostrar();
     }
 
@@ -168,14 +185,8 @@ public final class Inicio extends Activity {
     }
 
     @Override protected void onDestroy() {
-        detenerDictado();
+        temporizadorActividad.removeCallbacks(busquedaDiferida);
         super.onDestroy();
-    }
-
-    @Override public void onRequestPermissionsResult(int solicitud, String[] permisos, int[] respuestas) {
-        super.onRequestPermissionsResult(solicitud, permisos, respuestas);
-        if (solicitud == REQ_MICROFONO_ASISTENTE && respuestas.length > 0
-                && respuestas[0] == PackageManager.PERMISSION_GRANTED) iniciarDictado();
     }
 
     private void atenderEntrada() {
@@ -384,10 +395,18 @@ public final class Inicio extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle estado) {
         super.onSaveInstanceState(estado);
+        estado.putString("consultaActividad", consultaActividad);
+        estado.putInt("periodoActividad", periodoActividad);
+        if (periodoActividad == 4) {
+            estado.putString("desdeActividad", desdeActividad.toString());
+            estado.putString("hastaActividad", hastaActividad.toString());
+        }
         estado.putString("filtroBanco", filtroBanco);
         estado.putString("volverACuenta", volverACuenta);
         estado.putString("volverAHistorial", volverAHistorial);
         estado.putString("cuentaCsv", cuentaCsv);
+        estado.putString("mesPdf", mesPdf);
+        estado.putString("monedaPdf", monedaPdf);
         estado.putString("mesCsv", mesCsv);
         estado.putString("moneda", monedaSeleccionada);
         estado.putInt("filtroTipo", filtroTipo);
@@ -413,10 +432,6 @@ public final class Inicio extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
-        if (requestCode == REQ_DICTAR_ASISTENTE) {
-            recibirDictado(data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS));
-            return;
-        }
         if (data.getData() == null) return;
         if (requestCode == REQ_COMPROBANTE_ASISTENTE) {
             opcionesComprobante(data.getData(), null, "");
@@ -439,6 +454,19 @@ public final class Inicio extends Activity {
             } catch (SecurityException error) {
                 avisoModal("No se pudo guardar la carpeta", "Elige otra carpeta del teléfono.");
             }
+        } else if (requestCode == REQ_EXPORTAR_PDF && !mesPdf.isEmpty()) {
+            YearMonth mes = YearMonth.parse(mesPdf);
+            String moneda = monedaPdf;
+            mesPdf = "";
+            monedaPdf = "";
+            new Thread(() -> {
+                try {
+                    Respaldo.exportarPdf(getApplicationContext(), uri, mes, moneda);
+                    avisoExportacion("Resumen PDF guardado");
+                } catch (IOException | RuntimeException error) {
+                    avisoExportacion("No se pudo guardar el PDF");
+                }
+            }, "MiDinero-guardar-pdf").start();
         } else if (requestCode == REQ_EXPORTAR_SQLITE) {
             try {
                 Respaldo.exportarSqlite(this, uri);
@@ -594,20 +622,47 @@ public final class Inicio extends Activity {
                 return;
             }
             String id = anterior == null ? ((Registro.Opcion) categoria.getSelectedItem()).id : anterior.categoriaId;
+            long anteriorLimite = 0L;
+            for (Registro.Presupuesto p : Registro.presupuestos(this, mes)) {
+                if (id.equals(p.categoriaId)) anteriorLimite = p.limite;
+            }
             Registro.guardarPresupuesto(this, id, mes, limite);
+            if (anteriorLimite > 0 && limite > anteriorLimite) {
+                alertasPresupuesto().edit().remove(clavePresupuesto(mes, id)).apply();
+            }
             ventana.dismiss();
             verPresupuestos();
         });
     }
 
+    private android.content.SharedPreferences alertasPresupuesto() {
+        return getSharedPreferences("alertas_presupuesto", MODE_PRIVATE);
+    }
+
+    private String clavePresupuesto(YearMonth mes, String categoria) {
+        return mes + "/" + categoria;
+    }
+
+    static int alertaNueva(long gastado, long limite, int previas) {
+        if (limite <= 0) return 0;
+        if (gastado >= limite) return (previas & 2) == 0 ? 2 : 0;
+        long umbral = limite - limite / 5;
+        return gastado >= umbral && (previas & 1) == 0 ? 1 : 0;
+    }
+
     private void avisoPresupuesto(YearMonth mes, String categoria) {
-        if (categoria == null) return;
+        if (categoria == null || !mes.equals(YearMonth.now(Registro.BOGOTA))) return;
+        String clave = clavePresupuesto(mes, categoria);
+        android.content.SharedPreferences alertas = alertasPresupuesto();
+        int previas = alertas.getInt(clave, 0);
         for (Registro.Presupuesto p : Registro.presupuestos(this, mes)) {
-            if (p.categoriaId.equals(categoria) && p.gastado > p.limite) {
-                Toast.makeText(this, "Pasaste el presupuesto de " + p.categoria + " en "
-                    + dinero(BigDecimal.valueOf(p.gastado - p.limite, 2)), Toast.LENGTH_LONG).show();
-                return;
-            }
+            if (!p.categoriaId.equals(categoria)) continue;
+            int nueva = alertaNueva(p.gastado, p.limite, previas);
+            if (nueva == 0) return;
+            alertas.edit().putInt(clave, previas | (nueva == 2 ? 3 : 1)).apply();
+            Toast.makeText(this, (nueva == 2 ? "Alcanzaste el límite de " : "Llevas al menos el 80 % de ")
+                + p.categoria, Toast.LENGTH_LONG).show();
+            return;
         }
     }
 
@@ -834,31 +889,17 @@ public final class Inicio extends Activity {
             monedaSeleccionada = CatalogoLocal.COP;
             filtroBanco = "";
         }
-        JSONArray lista = Registro.listaMes(this, mesSeleccionado, monedaSeleccionada);
         Registro.ResumenMensual resumenMes = Registro.resumenMensual(this, mesSeleccionado, monedaSeleccionada);
-
+        cargarActividad();
         TreeSet<String> entidades = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        ArrayList<JSONObject> visibles = new ArrayList<>();
-        for (int i = 0; i < lista.length(); i++) {
-            JSONObject item = lista.optJSONObject(i);
+        for (int i = 0; i < datosActividad.length(); i++) {
+            JSONObject item = datosActividad.optJSONObject(i);
             for (String campo : new String[]{"banco", "bancoOrigen", "bancoDestino", "bancoReportante"}) {
                 String entidad = item.optString(campo);
                 if (!entidad.isEmpty()) entidades.add(entidad);
             }
-            if (!filtroBanco.isEmpty() && !incluyeBanco(item, filtroBanco)) continue;
-            boolean ingreso = item.optBoolean("ingreso");
-            boolean pendiente = !"completo".equals(item.optString("estado"));
-            if ((filtroTipo == 1 && !ingreso)
-                    || (filtroTipo == 2 && !"gasto".equals(item.optString("tipo")))
-                    || (filtroTipo == 3 && !pendiente)) continue;
-            visibles.add(item);
         }
-
-        if (!filtroBanco.isEmpty() && !entidades.contains(filtroBanco)) {
-            filtroBanco = "";
-            mostrar();
-            return;
-        }
+        if (!filtroBanco.isEmpty() && !entidades.contains(filtroBanco)) filtroBanco = "";
 
         encabezadoPortada();
         if (!cristal.azul) barraAsistente();
@@ -868,29 +909,123 @@ public final class Inicio extends Activity {
         totalCuentas();
         adelantoGastos(resumenMes.gastosCent);
         encabezadoActividad(entidades, resumenMes.pendientes);
+        filtroActividad();
+        representarActividad();
+    }
 
+    private static final String[] PERIODOS_ACTIVIDAD = {"Hoy", "Esta semana", "Este mes", "Todo", "Rango personalizado"};
+
+    private LocalDate[] fechasActividad() {
+        LocalDate hoy = hoyAsistente();
+        switch (periodoActividad) {
+            case 0: return new LocalDate[]{hoy, hoy};
+            case 1:
+                LocalDate lunes = hoy.minusDays(hoy.getDayOfWeek().getValue() - 1L);
+                return new LocalDate[]{lunes, lunes.plusDays(6)};
+            case 3: return new LocalDate[]{null, null};
+            case 4: return new LocalDate[]{desdeActividad, hastaActividad};
+            default: return new LocalDate[]{mesSeleccionado.atDay(1), mesSeleccionado.atEndOfMonth()};
+        }
+    }
+
+    private void cargarActividad() {
+        LocalDate[] fechas = fechasActividad();
+        datosActividad = Registro.listaActividad(this, fechas[0], fechas[1], monedaSeleccionada);
+    }
+
+    private void filtroActividad() {
+        LinearLayout controles = tarjetaPagina(contenido, 8);
+        controles.setBackground(cristal.superficieAsistente(false));
+        EditText consulta = campo(controles, "Buscar motivo, comercio, cuenta o categoría", consultaActividad, false);
+        consulta.setContentDescription("Buscar en movimientos");
+        consulta.setTextColor(cristal.tinta);
+        consulta.setHintTextColor(cristal.gris);
+        consulta.setSingleLine(true);
+        consulta.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence texto, int inicio, int total, int despues) {}
+            @Override public void onTextChanged(CharSequence texto, int inicio, int anterior, int total) {
+                consultaActividad = texto.toString();
+                temporizadorActividad.removeCallbacks(busquedaDiferida);
+                temporizadorActividad.postDelayed(busquedaDiferida, 250L);
+            }
+            @Override public void afterTextChanged(android.text.Editable texto) {}
+        });
+        botonPeriodoActividad = accion(periodoVisible(), false, () -> new DialogoPrivado().setTitle("Fechas de actividad")
+            .setSingleChoiceItems(PERIODOS_ACTIVIDAD, periodoActividad, (d, i) -> {
+                d.dismiss();
+                if (i == 4) {
+                    seleccionarFecha(desdeActividad == null ? mesSeleccionado.atDay(1) : desdeActividad,
+                        "Desde", inicio -> seleccionarFecha(hastaActividad == null || hastaActividad.isBefore(inicio)
+                            ? inicio : hastaActividad, "Hasta", fin -> {
+                                if (fin.isBefore(inicio)) {
+                                    avisoModal("Revisa el rango", "La fecha final debe ser igual o posterior a la inicial.");
+                                    return;
+                                }
+                                desdeActividad = inicio;
+                                hastaActividad = fin;
+                                cambiarPeriodoActividad(4);
+                            }));
+                } else cambiarPeriodoActividad(i);
+            }).setNegativeButton("Cerrar", null).show());
+        controles.addView(botonPeriodoActividad, new LinearLayout.LayoutParams(-1, -2));
+        resultadosActividad = campos();
+        contenido.addView(resultadosActividad, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void cambiarPeriodoActividad(int periodo) {
+        periodoActividad = periodo;
+        filtroBanco = "";
+        mostrar();
+    }
+
+    private String periodoVisible() {
+        return periodoActividad == 4 ? desdeActividad + " a " + hastaActividad + " ▾"
+            : PERIODOS_ACTIVIDAD[periodoActividad] + " ▾";
+    }
+
+    private void representarActividad() {
+        if (resultadosActividad == null || datosActividad == null) return;
+        String consulta = Movimiento.normalizarAlias(consultaActividad);
+        ArrayList<JSONObject> visibles = new ArrayList<>();
+        for (int i = 0; i < datosActividad.length(); i++) {
+            JSONObject item = datosActividad.optJSONObject(i);
+            if (!filtroBanco.isEmpty() && !incluyeBanco(item, filtroBanco)) continue;
+            boolean pendiente = !"completo".equals(item.optString("estado"));
+            if ((filtroTipo == 1 && !item.optBoolean("ingreso"))
+                    || (filtroTipo == 2 && !"gasto".equals(item.optString("tipo")))
+                    || (filtroTipo == 3 && !pendiente)) continue;
+            if (!consulta.isEmpty() && !buscarMovimiento(item, consulta)) continue;
+            visibles.add(item);
+        }
+        resultadosActividad.removeAllViews();
         if (visibles.isEmpty()) {
-            LinearLayout vacio = tarjetaPagina(contenido, 16);
-            texto(vacio, lista.length() == 0 ? "Aún no hay movimientos" : "Sin resultados para estos filtros",
-                16, cristal.tinta, true);
-            if (lista.length() == 0) texto(vacio, "Usa + para añadir el primero.", 14, cristal.gris, false);
+            LinearLayout tarjeta = tarjetaPagina(resultadosActividad, 14);
+            texto(tarjeta, "Sin movimientos para esta búsqueda", 16, cristal.tinta, true);
             return;
         }
-        DateTimeFormatter formatoDia = DateTimeFormatter.ofPattern("EEE d 'de' MMMM", COLOMBIA);
+        DateTimeFormatter formato = DateTimeFormatter.ofPattern("EEE d 'de' MMMM", COLOMBIA);
         String diaAnterior = "";
         LinearLayout grupo = null;
         for (JSONObject item : visibles) {
-            String dia = LocalDate.parse(item.optString("fechaCivil")).format(formatoDia);
+            String dia = item.optString("fechaCivil");
             if (!dia.equals(diaAnterior)) {
-                TextView etiqueta = texto(contenido, capitalizar(dia), 13, cristal.gris, true);
+                TextView etiqueta = texto(resultadosActividad, capitalizar(LocalDate.parse(dia).format(formato)),
+                    13, cristal.gris, true);
                 etiqueta.setAccessibilityHeading(true);
-                grupo = tarjetaPagina(contenido, 4);
+                grupo = tarjetaPagina(resultadosActividad, 4);
                 diaAnterior = dia;
-            } else {
-                separador(grupo);
-            }
+            } else separador(grupo);
             movimiento(grupo, item);
         }
+    }
+
+    static boolean buscarMovimiento(JSONObject item, String consulta) {
+        String datos = Movimiento.normalizarAlias(String.join(" ", item.optString("motivo"), item.optString("comercio"),
+            item.optString("cuentaOrigen"), item.optString("cuentaDestino"), item.optString("banco"),
+            item.optString("bancoOrigen"), item.optString("bancoDestino"), item.optString("bancoReportante"),
+            item.optString("categoria")));
+        for (String parte : consulta.split(" ")) if (!datos.contains(parte)) return false;
+        return true;
     }
 
     private View navegacionPortada() {
@@ -1104,16 +1239,6 @@ public final class Inicio extends Activity {
     }
 
     private void botonesAsistente(LinearLayout fila, EditText entrada, Runnable enviar) {
-        Button microfono = accion("", false, this::iniciarDictado);
-        microfono.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_microfono, 0, 0, 0);
-        if (cristal.azul) microfono.setCompoundDrawableTintList(ColorStateList.valueOf(cristal.verde));
-        microfono.setOnClickListener(v -> {
-            microfonoAsistente = v;
-            iniciarDictado();
-        });
-        microfono.setContentDescription("Dictar en español de Colombia");
-        microfono.setTooltipText("Dictar");
-        fila.addView(microfono, new LinearLayout.LayoutParams(dp(48), dp(48)));
         Button enviarBoton = accion("↑", true, enviar);
         enviarBoton.setTextSize(23);
         enviarBoton.setContentDescription("Enviar al asistente");
@@ -1214,20 +1339,24 @@ public final class Inicio extends Activity {
         final Spinner destino;
         final Spinner categoria;
         final EditText motivo;
+        final Borrador fecha;
 
         FormularioLote(AsistenteMonai.Interpretacion lectura, Spinner origen, Spinner destino, Spinner categoria,
-                       EditText motivo) {
+                       EditText motivo, Borrador fecha) {
             this.lectura = lectura;
             this.origen = origen;
             this.destino = destino;
             this.categoria = categoria;
             this.motivo = motivo;
+            this.fecha = fecha;
         }
 
         Registro.EntradaLote preparar() {
             String de = cuenta(origen), a = cuenta(destino);
             String cat = ((Registro.Opcion) categoria.getSelectedItem()).id;
-            return new Registro.EntradaLote(lectura, de, a, cat, motivo.getText().toString().trim());
+            AsistenteMonai.Interpretacion editada = new AsistenteMonai.Interpretacion(lectura.montoCent,
+                lectura.tipo, fecha.fecha, lectura.motivo, lectura.origen, lectura.destino);
+            return new Registro.EntradaLote(editada, de, a, cat, motivo.getText().toString().trim());
         }
 
         private String cuenta(Spinner spinner) {
@@ -1251,14 +1380,16 @@ public final class Inicio extends Activity {
             LinearLayout tarjeta = tarjetaPagina(ficha, 10);
             texto(tarjeta, ++n + " · " + lectura.tipo + " · "
                 + saldoVisible(lectura.montoCent, moneda), 17, cristal.tinta, true);
-            texto(tarjeta, "Fecha · " + lectura.fecha, 14, cristal.gris, false);
+            Borrador fecha = new Borrador();
+            fecha.fecha = lectura.fecha;
             Spinner de = lectura.tipo == AsistenteMonai.Tipo.INGRESO ? null
                 : selector(tarjeta, "Cuenta de origen", cuentas, indiceOpcion(cuentas, sugerencia.origen));
             Spinner a = lectura.tipo == AsistenteMonai.Tipo.GASTO ? null
                 : selector(tarjeta, "Cuenta de destino", cuentas, indiceOpcion(cuentas, sugerencia.destino));
             Spinner categoria = selector(tarjeta, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
             EditText motivo = campo(tarjeta, "Motivo", sugerencia.motivo, false);
-            formularios.add(new FormularioLote(lectura, de, a, categoria, motivo));
+            controlesFecha(tarjeta, fecha);
+            formularios.add(new FormularioLote(lectura, de, a, categoria, motivo, fecha));
         }
         AlertDialog dialogo = new DialogoPrivado().setTitle("Confirmar " + lote.size() + " movimientos")
             .setView(envolver(ficha)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar todos", null).show();
@@ -1287,6 +1418,10 @@ public final class Inicio extends Activity {
             Runnable guardar = () -> {
                 try {
                     Registro.guardarLote(this, entradas);
+                    if (CatalogoLocal.COP.equals(moneda)) for (Registro.EntradaLote entrada : entradas) {
+                        if (entrada.lectura.tipo == AsistenteMonai.Tipo.GASTO)
+                            avisoPresupuesto(YearMonth.from(entrada.lectura.fecha), entrada.categoria);
+                    }
                     AsistenteMonai.Interpretacion ultima = entradas.get(entradas.size() - 1).lectura;
                     mesSeleccionado = YearMonth.from(ultima.fecha);
                     filtroBanco = "";
@@ -1510,84 +1645,6 @@ public final class Inicio extends Activity {
         return respuesta.toString();
     }
 
-    private void iniciarDictado() {
-        Intent dictado = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        if (Build.VERSION.SDK_INT >= 31) {
-            if (!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-                avisoModal("Dictado local no disponible", "Instala el idioma español en el reconocimiento sin conexión de Android o escribe la frase.");
-                return;
-            }
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MICROFONO_ASISTENTE);
-                return;
-            }
-            dictarEnDispositivo(dictado);
-            return;
-        }
-        android.net.ConnectivityManager red = getSystemService(android.net.ConnectivityManager.class);
-        if (red == null || red.getActiveNetwork() != null) {
-            avisoModal("Dictado sin conexión", "Desconecta el teléfono de internet para dictar en esta versión de Android o escribe la frase.");
-            return;
-        }
-        try {
-            startActivityForResult(dictado, REQ_DICTAR_ASISTENTE);
-        } catch (android.content.ActivityNotFoundException error) {
-            avisoModal("Dictado no disponible", "Activa el reconocimiento de voz sin conexión en Android o escribe la frase.");
-        }
-    }
-
-    private void dictarEnDispositivo(Intent dictado) {
-        if (reconocedorAsistente != null) return;
-        try {
-            reconocedorAsistente = android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-            reconocedorAsistente.setRecognitionListener(new android.speech.RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle datos) {
-                    if (cristal.azul) AnimacionesIos.microfono(microfonoAsistente, true);
-                    Toast.makeText(Inicio.this, "Escuchando…", Toast.LENGTH_SHORT).show();
-                }
-                @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float nivel) {}
-                @Override public void onBufferReceived(byte[] datos) {}
-                @Override public void onEndOfSpeech() {
-                    if (cristal.azul) AnimacionesIos.microfono(microfonoAsistente, false);
-                }
-                @Override public void onPartialResults(Bundle datos) {}
-                @Override public void onEvent(int evento, Bundle datos) {}
-                @Override public void onError(int codigo) {
-                    detenerDictado();
-                    if (!isFinishing() && !isDestroyed()) avisoModal("No se pudo dictar",
-                        "Comprueba que Android tenga español para dictado sin conexión. También puedes escribir la frase.");
-                }
-                @Override public void onResults(Bundle datos) {
-                    detenerDictado();
-                    if (!isFinishing() && !isDestroyed()) recibirDictado(datos
-                        .getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION));
-                }
-            });
-            reconocedorAsistente.startListening(dictado);
-        } catch (RuntimeException error) {
-            detenerDictado();
-            avisoModal("Dictado no disponible", "Puedes escribir la frase en la barra del asistente.");
-        }
-    }
-
-    private void detenerDictado() {
-        if (cristal.azul) AnimacionesIos.microfono(microfonoAsistente, false);
-        if (reconocedorAsistente == null) return;
-        reconocedorAsistente.destroy();
-        reconocedorAsistente = null;
-    }
-
-    private void recibirDictado(ArrayList<String> frases) {
-        if (frases != null && !frases.isEmpty()) {
-            procesarEntradaAsistente(frases.get(0), paginaActual == Pagina.ASISTENTE, false);
-        }
-    }
-
     private void elegirComprobante() {
         Intent abrir = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
@@ -1766,7 +1823,11 @@ public final class Inicio extends Activity {
         cristalera.addView(acciones, new android.widget.FrameLayout.LayoutParams(-1, -2));
         entradaPortada = entradaAsistente(acciones);
         entradaPortada.setHint("Ej. 15k almuerzo y 4k café en Nequi…");
-        botonesAsistente(acciones, entradaPortada, () -> enviarAsistente(entradaPortada, false));
+        entradaPortada.setOnEditorActionListener((v, id, evento) -> {
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_SEND) return false;
+            enviarAsistente(entradaPortada, false);
+            return true;
+        });
         for (IconoPortada.Tipo tipo : new IconoPortada.Tipo[]{IconoPortada.Tipo.IMPORTAR, IconoPortada.Tipo.SUMAR}) {
             boolean recibo = tipo == IconoPortada.Tipo.IMPORTAR;
             acciones.addView(accesoConIcono(tipo, recibo ? "Leer recibo o captura" : "Registro manual",
@@ -2133,6 +2194,7 @@ public final class Inicio extends Activity {
         boolean cerrado = Registro.mesCerrado(this, mesReporte);
         if (cerrado || mesReporte.isBefore(YearMonth.now(Registro.BOGOTA)))
             accionPagina(ficha, cerrado ? "Reabrir mes" : "Cerrar mes", false, () -> cierreMes(mesReporte, cerrado));
+        accionPagina(ficha, "Resumen mensual en PDF", false, () -> opcionesExportacion(mesReporte, monedaSeleccionada));
         accionPagina(ficha, "Comparar comercios", false, () -> mostrarComercios(mesReporte));
         texto(ficha, "Gastos por categoría", 20, cristal.tinta, true).setAccessibilityHeading(true);
         LinearLayout desglose = tarjetaPagina(ficha, 16);
@@ -3185,7 +3247,7 @@ public final class Inicio extends Activity {
         accionPagina(ficha, "Añadir compromiso", true, () -> editarCompromiso(null));
         for (Compromiso c : lista) {
             String estado = c.terminado() ? "Pagado" : c.plazoFijo()
-                ? c.pagadas + " de " + c.cuotas + " cuotas pagadas" : "Mensual sin fecha final";
+                ? c.pagadas + " de " + c.cuotasProgramadas() + " cuotas pagadas" : "Mensual sin fecha final";
             accionPagina(ficha, c.nombre + " · " + estado, false, () -> detalleCompromiso(c));
         }
         mostrarPagina(Pagina.COMPROMISOS, "", "Compromisos", ficha);
@@ -3206,8 +3268,9 @@ public final class Inicio extends Activity {
         if (c.plazoFijo()) {
             texto(resumen, "Total pactado · " + dinero(BigDecimal.valueOf(c.totalCent(), 2)), 16, cristal.tinta, true);
             texto(resumen, "Pendiente · " + dinero(BigDecimal.valueOf(c.pendienteCent(), 2)), 16, cristal.tinta, false);
-            texto(resumen, "Pagadas · " + c.pagadas + " de " + c.cuotas, 15, cristal.gris, false);
+            texto(resumen, "Pagadas · " + c.pagadas + " de " + c.cuotasProgramadas(), 15, cristal.gris, false);
             texto(resumen, "Última cuota · " + c.ultima(), 15, cristal.gris, false);
+            if (c.limite != null) texto(resumen, "Fecha límite · " + c.limite, 15, cristal.gris, false);
         } else {
             texto(resumen, "Mensualidad sin plazo fijo · " + c.pagadas + " pagos anotados", 15, cristal.gris, false);
         }
@@ -3229,20 +3292,14 @@ public final class Inicio extends Activity {
         EditText nombre = campo(ficha, "Nombre, por ejemplo Plan estudiante", existente == null ? "" : existente.nombre, false);
         EditText valor = campo(ficha, "Cuota en pesos", existente == null ? "" : valorEditable(existente.cuotaCent), true);
         Spinner tipo = selector(ficha, "Tipo de cobro",
-            java.util.Arrays.asList("Mensual sin plazo fijo", "Compromiso en cuotas"),
-            existente != null && existente.plazoFijo() ? 1 : 0);
+            Arrays.asList("Mensual sin plazo fijo", "Número de cuotas", "Hasta una fecha"),
+            existente == null ? 0 : existente.limite != null ? 2 : existente.plazoFijo() ? 1 : 0);
         EditText cuotas = campo(ficha, "Total de cuotas, por ejemplo 12",
-            existente == null || !existente.plazoFijo() ? "" : Integer.toString(existente.cuotas), true);
+            existente == null || existente.cuotas == 0 ? "" : Integer.toString(existente.cuotas), true);
         cuotas.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         EditText pagadas = campo(ficha, "Cuotas ya pagadas",
             existente == null ? "0" : Integer.toString(existente.pagadas), true);
         pagadas.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        tipo.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> padre, View v, int indice, long id) {
-                cuotas.setVisibility(indice == 1 ? View.VISIBLE : View.GONE);
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> padre) {}
-        });
         LocalDate[] primera = {existente == null ? LocalDate.now(Registro.BOGOTA) : existente.primera};
         Button fecha = accion("Primera cuota · " + primera[0], false, () -> {});
         fecha.setOnClickListener(v -> new DatePickerDialog(this, (p, anio, mes, dia) -> {
@@ -3250,6 +3307,26 @@ public final class Inicio extends Activity {
             fecha.setText("Primera cuota · " + primera[0]);
         }, primera[0].getYear(), primera[0].getMonthValue() - 1, primera[0].getDayOfMonth()).show());
         ficha.addView(fecha);
+        LocalDate[] fin = {existente == null ? null : existente.limite};
+        Button elegirFin = accion(fin[0] == null ? "Elegir fecha final" : "Fecha final · " + fin[0], false, () -> {});
+        elegirFin.setOnClickListener(v -> seleccionarFecha(fin[0] == null ? primera[0].plusMonths(1) : fin[0],
+            "Fecha final del compromiso", elegida -> {
+                fin[0] = elegida;
+                elegirFin.setText("Fecha final · " + elegida);
+            }));
+        ficha.addView(elegirFin);
+        Runnable mostrarPlazo = () -> {
+            int tipoPago = tipo.getSelectedItemPosition();
+            cuotas.setVisibility(tipoPago == 1 ? View.VISIBLE : View.GONE);
+            elegirFin.setVisibility(tipoPago == 2 ? View.VISIBLE : View.GONE);
+        };
+        tipo.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int indice, long id) {
+                mostrarPlazo.run();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) {}
+        });
+        mostrarPlazo.run();
         AlertDialog.Builder constructor = new DialogoPrivado().setTitle("Compromiso mensual")
             .setView(envolver(ficha)).setNegativeButton("Cancelar", null)
             .setPositiveButton("Guardar", null);
@@ -3270,9 +3347,14 @@ public final class Inicio extends Activity {
                     cuotas.setError("Indica al menos una cuota");
                     return;
                 }
+                LocalDate limite = tipo.getSelectedItemPosition() == 2 ? fin[0] : null;
+                if (tipo.getSelectedItemPosition() == 2 && limite == null) {
+                    avisoModal("Falta la fecha final", "Elige cuándo termina el compromiso.");
+                    return;
+                }
                 int anotadas = Integer.parseInt(pagadas.getText().toString().trim());
                 Compromiso c = new Compromiso(existente == null ? java.util.UUID.randomUUID().toString() : existente.id,
-                    nombre.getText().toString(), cuota, primera[0], cantidad, anotadas);
+                    nombre.getText().toString(), cuota, primera[0], cantidad, anotadas, limite);
                 Registro.guardarCompromiso(this, c);
                 ventana.dismiss();
                 detalleCompromiso(c);
@@ -3331,10 +3413,17 @@ public final class Inicio extends Activity {
 
     private void opcionesActualizaciones() {
         String fuente = Actualizaciones.fuente(this);
-        AlertDialog.Builder ventana = new DialogoPrivado().setTitle("Actualizaciones")
-            .setMessage("Canal: " + ("review".equals(Actualizaciones.canal(this)) ? "Review" : "Estable")
-                + (fuente.isEmpty() ? "\nConfigura la fuente HTTPS oficial de esta edición."
-                    : "\nAndroid busca nuevas versiones a diario cuando tiene Internet."))
+        LinearLayout ficha = campos();
+        texto(ficha, "Canal Review", 16, cristal.tinta, true);
+        CheckBox auto = new CheckBox(this);
+        auto.setText("Buscar automáticamente cuando haya conexión");
+        auto.setChecked(Actualizaciones.datos(this).getBoolean("consultar_auto", false));
+        auto.setOnCheckedChangeListener((v, marcada) -> {
+            Actualizaciones.datos(this).edit().putBoolean("consultar_auto", marcada).apply();
+            Actualizaciones.programar(this);
+        });
+        ficha.addView(auto);
+        AlertDialog.Builder ventana = new DialogoPrivado().setTitle("Actualizaciones").setView(envolver(ficha))
             .setNegativeButton("Cerrar", null)
             .setNeutralButton("Configurar fuente", (d, w) -> configurarActualizaciones(fuente));
         if (!fuente.isEmpty()) ventana.setPositiveButton("Buscar ahora", (d, w) -> buscarActualizacion(fuente));
@@ -3412,7 +3501,7 @@ public final class Inicio extends Activity {
 
     private void menuRespaldo() {
         String[] opciones = {
-            "Exportar respaldo SQLite (.sqlite)",
+            "Subir a Google Drive / Guardar respaldo",
             "Restaurar respaldo SQLite (.sqlite)",
             "Exportar movimientos para hoja de cálculo (.csv)",
             "Copia semanal automática"
@@ -3421,11 +3510,7 @@ public final class Inicio extends Activity {
             .setItems(opciones, (d, i) -> {
                 String fecha = LocalDate.now(Registro.BOGOTA).toString();
                 if (i == 0) {
-                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/octet-stream")
-                        .putExtra(Intent.EXTRA_TITLE, "MiDinero-" + fecha + ".sqlite");
-                    startActivityForResult(intent, REQ_EXPORTAR_SQLITE);
+                    opcionesExportacion(null, null);
                 } else if (i == 1) {
                     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
@@ -3439,6 +3524,61 @@ public final class Inicio extends Activity {
                     startActivityForResult(intent, REQ_EXPORTAR_CSV);
                 } else opcionesRespaldoSemanal();
             }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void opcionesExportacion(YearMonth mes, String moneda) {
+        boolean pdf = mes != null;
+        String mime = pdf ? "application/pdf" : "application/octet-stream";
+        String nombre = pdf ? "MiDinero-" + mes + "-" + moneda + ".pdf" : "MiDinero-" + hoyAsistente() + ".sqlite";
+        new DialogoPrivado().setTitle(pdf ? "Resumen mensual" : "Respaldo SQLite")
+            .setMessage(pdf ? "El PDF incluye saldos y movimientos de " + mes + " en " + moneda + "."
+                : "La copia incluye tus cuentas, movimientos y ajustes locales.")
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Subir a Drive / Compartir", (d, w) -> compartirExportacion(nombre, mime, mes, moneda))
+            .setPositiveButton(pdf ? "Guardar en teléfono" : "Guardar respaldo", (d, w) -> {
+                if (pdf) {
+                    mesPdf = mes.toString();
+                    monedaPdf = moneda;
+                }
+                Intent guardar = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(mime).putExtra(Intent.EXTRA_TITLE, nombre);
+                startActivityForResult(guardar, pdf ? REQ_EXPORTAR_PDF : REQ_EXPORTAR_SQLITE);
+            }).show();
+    }
+
+    private void compartirExportacion(String nombre, String mime, YearMonth mes, String moneda) {
+        new Thread(() -> {
+            try {
+                Context app = getApplicationContext();
+                java.io.File archivo = RespaldoFileProvider.preparar(app, nombre);
+                try {
+                    if (mes == null) Respaldo.prepararSqlite(app, archivo);
+                    else try (java.io.FileOutputStream destino = new java.io.FileOutputStream(archivo)) {
+                        ResumenPdf.escribir(app, mes, moneda, destino);
+                    }
+                } catch (IOException | RuntimeException error) {
+                    archivo.delete();
+                    throw error;
+                }
+                Uri uri = RespaldoFileProvider.uri(app, archivo);
+                Intent enviar = new Intent(Intent.ACTION_SEND).setType(mime)
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                enviar.setClipData(android.content.ClipData.newRawUri(nombre, uri));
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        startActivity(Intent.createChooser(enviar, "Google Drive o compartir"));
+                    }
+                });
+            } catch (IOException | RuntimeException error) {
+                avisoExportacion("No se pudo preparar el archivo para compartir");
+            }
+        }, "MiDinero-compartir-exportacion").start();
+    }
+
+    private void avisoExportacion(String texto) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) Toast.makeText(this, texto, Toast.LENGTH_LONG).show();
+        });
     }
 
     private void opcionesRespaldoSemanal() {
@@ -4097,23 +4237,35 @@ public final class Inicio extends Activity {
         });
     }
 
+    private void seleccionarFecha(LocalDate inicial, String titulo, java.util.function.Consumer<LocalDate> elegir) {
+        DatePickerDialog calendario = new DatePickerDialog(this,
+            (picker, anio, mes, dia) -> elegir.accept(LocalDate.of(anio, mes + 1, dia)),
+            inicial.getYear(), inicial.getMonthValue() - 1, inicial.getDayOfMonth());
+        calendario.setTitle(titulo);
+        cristal.dialogo(calendario.getWindow());
+        if (privacidad().getBoolean("bloquear_capturas", false) && calendario.getWindow() != null)
+            calendario.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        calendario.show();
+        if (cristal.azul && calendario.getWindow() != null) AnimacionesIos.expandir(calendario.getWindow().getDecorView());
+    }
+
     private void controlesFecha(LinearLayout caja, Borrador borrador) {
-        Button fecha = accion("Fecha · " + borrador.fecha, false, () -> {});
-        fecha.setOnClickListener(v -> new DatePickerDialog(this,
-            (picker, anio, mes, dia) -> {
-                borrador.fecha = LocalDate.of(anio, mes + 1, dia);
-                fecha.setText("Fecha · " + borrador.fecha);
-            }, borrador.fecha.getYear(), borrador.fecha.getMonthValue() - 1, borrador.fecha.getDayOfMonth()).show());
-        caja.addView(fecha);
+        TextView fecha = texto(caja, "Fecha · " + borrador.fecha, 14, cristal.gris, true);
+        java.util.function.Consumer<LocalDate> actualizar = elegida -> {
+            borrador.fecha = elegida;
+            fecha.setText("Fecha · " + elegida);
+        };
         LinearLayout fechasRapidas = fila(caja);
         String[] dias = {"Hoy", "Ayer", "Antier"};
         for (int i = 0; i < dias.length; i++) {
             int resta = i;
-            fechasRapidas.addView(accion(dias[i], false, () -> {
-                borrador.fecha = LocalDate.now(Registro.BOGOTA).minusDays(resta);
-                fecha.setText("Fecha · " + borrador.fecha);
-            }), new LinearLayout.LayoutParams(0, -2, 1));
+            fechasRapidas.addView(accion(dias[i], false, () -> actualizar.accept(hoyAsistente().minusDays(resta))),
+                new LinearLayout.LayoutParams(0, -2, 1));
         }
+        LinearLayout filaCalendario = accesosEnColumna() ? fila(caja) : fechasRapidas;
+        filaCalendario.addView(accion("Calendario", false,
+            () -> seleccionarFecha(borrador.fecha, "Fecha del movimiento", actualizar)),
+            new LinearLayout.LayoutParams(0, -2, 1.35f));
     }
 
     private void pasoCuentas(Borrador borrador) {

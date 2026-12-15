@@ -9,9 +9,14 @@ final class Compromiso {
     final long cuotaCent;
     final LocalDate primera;
     final int cuotas;
+    final LocalDate limite;
     final int pagadas;
 
     Compromiso(String id, String nombre, long cuotaCent, LocalDate primera, int cuotas, int pagadas) {
+        this(id, nombre, cuotaCent, primera, cuotas, pagadas, null);
+    }
+
+    Compromiso(String id, String nombre, long cuotaCent, LocalDate primera, int cuotas, int pagadas, LocalDate limite) {
         if (nombre.trim().isEmpty() || cuotaCent <= 0 || cuotaCent > 99_999_999_999_999L
                 || cuotas < 0 || cuotas > 600 || pagadas < 0 || pagadas > 600
                 || (cuotas > 0 && pagadas > cuotas)) {
@@ -23,16 +28,36 @@ final class Compromiso {
         this.primera = Objects.requireNonNull(primera);
         this.cuotas = cuotas;
         this.pagadas = pagadas;
+        this.limite = limite;
+        if (limite != null && (cuotas > 0 || limite.isBefore(primera)
+                || cuotasProgramadas() > 600 || pagadas > cuotasProgramadas())) {
+            throw new IllegalArgumentException("Revisa la fecha final y las cuotas ya pagadas");
+        }
     }
 
-    boolean plazoFijo() { return cuotas > 0; }
-    boolean terminado() { return plazoFijo() && pagadas == cuotas; }
-    Long totalCent() { return plazoFijo() ? cuotaCent * cuotas : null; }
-    Long pendienteCent() { return plazoFijo() ? cuotaCent * (cuotas - pagadas) : null; }
-    LocalDate ultima() { return plazoFijo() ? primera.plusMonths(cuotas - 1L) : null; }
+    boolean plazoFijo() { return cuotas > 0 || limite != null; }
+    boolean terminado() { return plazoFijo() && pagadas == cuotasProgramadas(); }
+    Long totalCent() { return plazoFijo() ? cuotaCent * cuotasProgramadas() : null; }
+    Long pendienteCent() { return plazoFijo() ? cuotaCent * (cuotasProgramadas() - pagadas) : null; }
+    LocalDate ultima() { return plazoFijo() ? primera.plusMonths(cuotasProgramadas() - 1L) : null; }
     LocalDate siguiente() { return terminado() ? null : primera.plusMonths(pagadas); }
 
+    long cuotasProgramadas() { return limite == null ? cuotas : ocurrenciasHasta(limite); }
+
+    long pendientesHasta(LocalDate fecha) {
+        long ocurrencias = ocurrenciasHasta(fecha);
+        if (plazoFijo()) ocurrencias = Math.min(ocurrencias, cuotasProgramadas());
+        return Math.max(0, ocurrencias - pagadas);
+    }
+
+    private long ocurrenciasHasta(LocalDate fecha) {
+        if (fecha.isBefore(primera)) return 0;
+        long meses = java.time.temporal.ChronoUnit.MONTHS.between(java.time.YearMonth.from(primera),
+            java.time.YearMonth.from(fecha));
+        return primera.plusMonths(meses).isAfter(fecha) ? meses : meses + 1;
+    }
+
     Compromiso cambiarPagadas(int cantidad) {
-        return new Compromiso(id, nombre, cuotaCent, primera, cuotas, cantidad);
+        return new Compromiso(id, nombre, cuotaCent, primera, cuotas, cantidad, limite);
     }
 }

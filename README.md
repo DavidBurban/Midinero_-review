@@ -114,7 +114,7 @@ clave original. Sin fuentes publicadas la app sigue funcionando localmente.
 | Canal | Nombre de la app | Versión | Código Android |
 |---|---|---|---:|
 | Estable | Mi Dinero | 1.4 | 16 |
-| Review | Mi Dinero Review | 1.7.5 | 31 |
+| Review | Mi Dinero Review | 1.7.6 | 32 |
 
 Estable 1.4 se compila con la instantánea del tag `v1.4.0-preview` y
 el identificador `co.registro.movimientos`. Incluye los atajos, la calculadora,
@@ -365,3 +365,12 @@ solo la comisión se suma a tus gastos.
 - SQLite 11 añade las alcancías. La distribución firma Review con su certificado histórico. Actions usa `REVIEW_KEYSTORE_BASE64`, `REVIEW_STORE_PASSWORD`, `REVIEW_KEY_ALIAS` y `REVIEW_KEY_PASSWORD`; para publicar requiere `REVIEW_RELEASE_TOKEN` con escritura en el canal público inicializado en `main`.
 - El endpoint previsto es `https://raw.githubusercontent.com/DavidBurban/MiDinero-actualizaciones/main/review.json`. El canal público debe existir para que responda.
 - [Historial de cambios y compatibilidad](CHANGELOG.md)
+
+## Review 1.7.6
+
+- Usa el teclado de la barra flotante para registrar, consultar y confirmar lotes sin conexión.
+- En Movimientos puedes buscar por motivo, comercio, cuenta o categoría y elegir un periodo. El calendario completo acompaña Hoy, Ayer y Antier.
+- En Reportes puedes guardar un PDF mensual o enviarlo mediante el selector de Android. Ajustes ofrece la misma opción para la copia SQLite. Los archivos se generan en el teléfono. Si eliges Drive, la app destinataria necesita conexión para completar su subida.
+- Las alertas de 80 % y 100 % se registran por categoría y mes actual. Solo un aumento del límite habilita avisos nuevos para esa categoría y mes.
+- Los compromisos mensuales admiten un número de cuotas o una fecha final inclusiva. El último cobro posible depende del día de la primera cuota.
+- Las comprobaciones automáticas en red se activan desde Actualizaciones. El micrófono se retiró de Review.

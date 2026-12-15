@@ -1,5 +1,20 @@
 # Historial de Mi Dinero
 
+## Review 1.7.6 · código 32
+
+### Añadido
+- Búsqueda por motivo, comercio, cuenta y categoría con periodos rápidos y rango personalizado.
+- Calendario completo en registro manual y confirmaciones, exportación mensual en PDF y selector nativo de Android para guardar o compartir PDF y SQLite.
+- Fecha final inclusiva para compromisos mensuales recurrentes.
+
+### Modificado / Mejorado
+- El filtro espera 250 ms para actualizar solo la lista de resultados.
+- Avisos de presupuesto al 80 % y al 100 % por categoría y mes. Aumentar el tope permite avisar de nuevo.
+- Registro y consultas locales mediante teclado. Las consultas de actualización automáticas quedan como opción de Ajustes.
+
+### Eliminado / Reemplazado
+- Se retiró el micrófono y su permiso. La barra azul usa el envío del teclado y conserva recibos y registro manual.
+
 ## Review 1.7.5 · código 31
 
 ### Añadido

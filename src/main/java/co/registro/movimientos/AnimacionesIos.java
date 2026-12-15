@@ -65,26 +65,6 @@ final class AnimacionesIos {
         animador.start();
     }
 
-    static void microfono(View vista, boolean activo) {
-        if (vista == null) return;
-        Object anterior = vista.getTag();
-        if (anterior instanceof ValueAnimator) ((ValueAnimator) anterior).cancel();
-        vista.setTag(null);
-        vista.setScaleX(1f);
-        vista.setScaleY(1f);
-        if (!activo || !ValueAnimator.areAnimatorsEnabled()) return;
-        ValueAnimator onda = ValueAnimator.ofFloat(1f, .86f, 1.06f, 1f);
-        onda.setDuration(840);
-        onda.setRepeatCount(ValueAnimator.INFINITE);
-        onda.addUpdateListener(a -> {
-            float escala = (float) a.getAnimatedValue();
-            vista.setScaleX(escala);
-            vista.setScaleY(escala);
-        });
-        vista.setTag(onda);
-        onda.start();
-    }
-
     static void deslizamiento(View tarjeta, TextView insignia, Runnable derecha, Runnable izquierda) {
         float densidad = tarjeta.getResources().getDisplayMetrics().density;
         int margen = ViewConfiguration.get(tarjeta.getContext()).getScaledTouchSlop();

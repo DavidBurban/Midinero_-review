@@ -4,11 +4,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-    <queries>
-        <intent><action android:name="android.speech.RecognitionService"/></intent>
-        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>
-    </queries>
     <application android:label="@string/nombre_app" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@style/TemaCristal">
         <activity android:name="co.registro.movimientos.Inicio" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
@@ -27,6 +22,9 @@
                 <data android:mimeType="application/pdf"/>
             </intent-filter>
         </activity>
+        <provider android:name="co.registro.movimientos.RespaldoFileProvider"
+            android:authorities="${applicationId}.archivos" android:exported="false"
+            android:grantUriPermissions="true"/>
         <service android:name="co.registro.movimientos.Actualizaciones" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name="co.registro.movimientos.RespaldoSemanal" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>

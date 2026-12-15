@@ -50,13 +50,7 @@ final class Respaldo {
     static void exportarSqlite(Context contexto, Uri destino) throws IOException {
         File copia = File.createTempFile("mi-dinero-export-", ".sqlite", contexto.getCacheDir());
         try {
-            synchronized (Registro.class) {
-                Registro.prepararCheckpoint(contexto);
-                Registro.cerrarBase();
-                File actual = contexto.getDatabasePath(NOMBRE_DB);
-                Files.copy(actual.toPath(), copia.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            validarArchivoSqlite(contexto, copia);
+            prepararSqlite(contexto, copia);
             try (InputStream entrada = new FileInputStream(copia);
                  OutputStream salida = contexto.getContentResolver().openOutputStream(destino, "wt")) {
                 if (salida == null) throw new IOException("No se pudo abrir el destino seleccionado.");
@@ -64,6 +58,23 @@ final class Respaldo {
             }
         } finally {
             borrarSiExiste(copia);
+        }
+    }
+
+    static void prepararSqlite(Context contexto, File copia) throws IOException {
+        synchronized (Registro.class) {
+            Registro.prepararCheckpoint(contexto);
+            Registro.cerrarBase();
+            File actual = contexto.getDatabasePath(NOMBRE_DB);
+            Files.copy(actual.toPath(), copia.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        validarArchivoSqlite(contexto, copia);
+    }
+
+    static void exportarPdf(Context contexto, Uri destino, java.time.YearMonth mes, String moneda) throws IOException {
+        try (OutputStream salida = contexto.getContentResolver().openOutputStream(destino, "wt")) {
+            if (salida == null) throw new IOException("No se pudo abrir el destino seleccionado.");
+            ResumenPdf.escribir(contexto, mes, moneda, salida);
         }
     }
 
