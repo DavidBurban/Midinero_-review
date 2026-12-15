@@ -1,5 +1,14 @@
 # Historial de Mi Dinero
 
+## Review 1.7.15 · código 41
+
+### Añadido
+
+- Etiquetas reutilizables en el detalle del movimiento, administración desde
+  Herramientas, búsqueda por nombre y filtro exacto con `#`.
+- Importación y exportación de etiquetas por CSV. Los respaldos SQLite 14
+  conservan sus relaciones y migran los datos anteriores.
+
 ## Review 1.7.14 · código 40
 
 ### Añadido

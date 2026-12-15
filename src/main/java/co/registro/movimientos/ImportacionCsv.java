@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 
 final class ImportacionCsv {
-    static final String[] CAMPOS = {"Fecha", "Monto", "Descripción", "Tipo", "Categoría", "Moneda", "Identificador"};
+    static final String[] CAMPOS = {"Fecha", "Monto", "Descripción", "Tipo", "Categoría", "Moneda", "Identificador", "Etiquetas"};
     private static final String[][] ALIAS = {
         {"fecha", "date", "datetime", "timestamp", "transactiondate", "transaction date", "fecha transaccion"},
         {"monto", "amount", "importe", "valor", "monto cop", "transactionamount", "transaction amount"},
@@ -25,7 +25,8 @@ final class ImportacionCsv {
         {"tipo", "type", "transactiontype", "transaction type", "entry type", "tipo movimiento", "income expense"},
         {"categoria", "category", "category name", "categoryname", "categoría del gasto"},
         {"moneda", "currency", "currency code", "currencycode", "divisa"},
-        {"id", "transaction id", "transactionid", "identificador", "uuid"}
+        {"id", "transaction id", "transactionid", "identificador", "uuid"},
+        {"etiquetas", "etiqueta", "tags", "tag"}
     };
     private static final int MAX_FILAS = 20_000;
     private static final int MAX_CAMPO = 8192;
@@ -72,8 +73,10 @@ final class ImportacionCsv {
         final String motivo;
         final String categoria;
         final String moneda;
+        final List<String> etiquetas;
 
-        Fila(String id, LocalDate fecha, String tipo, long montoCent, String motivo, String categoria, String moneda) {
+        Fila(String id, LocalDate fecha, String tipo, long montoCent, String motivo, String categoria, String moneda,
+                List<String> etiquetas) {
             this.id = id;
             this.fecha = fecha;
             this.tipo = tipo;
@@ -81,6 +84,7 @@ final class ImportacionCsv {
             this.motivo = motivo;
             this.categoria = categoria;
             this.moneda = moneda;
+            this.etiquetas = etiquetas;
         }
     }
 
@@ -186,6 +190,7 @@ final class ImportacionCsv {
                 if (moneda.isEmpty()) moneda = monedaBase;
                 if (!moneda.matches("[A-Z][A-Z0-9]{2,7}")) throw new IllegalArgumentException();
                 String idExterno = celda(valores, columnas[6]);
+                List<String> etiquetas = Etiquetas.leer(celda(valores, columnas[7]));
                 String id;
                 if (archivo.formatoMiDinero && !idExterno.isEmpty()) {
                     id = idExterno;
@@ -196,7 +201,7 @@ final class ImportacionCsv {
                     int repeticion = repeticiones.merge(datos, 1, Integer::sum);
                     id = "csv_" + uuid(datos + '\0' + repeticion);
                 }
-                vista.movimientos.add(new Fila(id, fecha, tipo, Math.abs(centavos), motivo, categoria, moneda));
+                vista.movimientos.add(new Fila(id, fecha, tipo, Math.abs(centavos), motivo, categoria, moneda, etiquetas));
             } catch (IllegalArgumentException | ArithmeticException | DateTimeParseException error) {
                 vista.omitidas++;
                 if (vista.filasInvalidas.size() < 5) vista.filasInvalidas.add(i + 2);

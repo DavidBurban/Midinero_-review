@@ -56,7 +56,7 @@ class IntegracionEscritorio(unittest.TestCase):
             self.db.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,cuenta_origen_id,estado)
                              VALUES (?,'gasto',?,1,?,?,'completo')""", (str(i), dia, 1000 * i, cuenta))
         self.db.execute("UPDATE titularidad_cuenta SET titular_clave='' WHERE cuenta_id=?", (madre,))
-        aplicar(self.db, MIGRACIONES[-1])
+        aplicar(self.db, MIGRACIONES[12])
         sql = self.sql_debitos("acumuladoGmfLocal")
         for i, titular in enumerate(("", "persona:mama", "persona:pareja"), 1):
             self.assertEqual(self.db.execute(sql, ("2026-11-01", dia, "", titular)).fetchone(), (1000 * i,))
@@ -101,6 +101,28 @@ class IntegracionEscritorio(unittest.TestCase):
                              ("valor histórico",))
             self.assertEqual(anterior.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             self.assertEqual(anterior.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_etiquetas_migran_desde_13_y_no_alteran_movimientos(self):
+        c = sqlite3.connect(":memory:")
+        self.addCleanup(c.close)
+        c.execute("PRAGMA foreign_keys=ON")
+        for archivo in MIGRACIONES[:13]:
+            aplicar(c, archivo)
+        c.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,cuenta_origen_id,estado)
+            VALUES('gasto-viejo','gasto','2026-11-03',1,240500,'catalogo_nequi_bajo','completo')""")
+        antes = c.execute("SELECT * FROM movimientos").fetchall()
+        for _ in range(2):
+            aplicar(c, MIGRACIONES[13])
+        c.execute("INSERT INTO etiquetas VALUES ('t1','Viaje','viaje')")
+        c.execute("INSERT INTO etiquetas_movimiento VALUES ('gasto-viejo','t1')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO etiquetas VALUES ('t2','VIAJE','viaje')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO etiquetas_movimiento VALUES ('inexistente','t1')")
+        c.execute("DELETE FROM etiquetas WHERE id='t1'")
+        self.assertEqual(c.execute("SELECT * FROM etiquetas_movimiento").fetchall(), [])
+        self.assertEqual(c.execute("SELECT * FROM movimientos").fetchall(), antes)
+        self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_migracion_011_conserva_movimientos_y_alcancias(self):
         self.movimiento("historico", "gasto", 12000)

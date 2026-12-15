@@ -485,6 +485,8 @@ final class Registro {
             ContentValues clave = new ContentValues();
             clave.put("movimiento_id", mantener);
             db.update("claves_aviso_android", clave, "movimiento_id=?", new String[]{unir});
+            db.execSQL("INSERT OR IGNORE INTO etiquetas_movimiento(movimiento_id,etiqueta_id) "
+                + "SELECT ?,etiqueta_id FROM etiquetas_movimiento WHERE movimiento_id=?", new String[]{mantener, unir});
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -684,7 +686,9 @@ final class Registro {
             + "m.cuenta_origen_id,m.cuenta_destino_id,m.categoria_id,(SELECT SUM(com.monto_cent) FROM movimientos com WHERE com.transferencia_id=m.id AND com.eliminado_ms IS NULL),m.transferencia_id "
             + ",COALESCE(mm.moneda,'COP'),"
             + "CASE WHEN m.tipo='transferencia' AND bo.id='efectivo' AND bd.id<>'efectivo' THEN 1 ELSE 0 END,d.referencia,d.saldo_real_cent,"
-            + "CASE WHEN m.tipo='transferencia' AND bo.id<>'efectivo' AND bd.id='efectivo' THEN 1 ELSE 0 END,d.comercio "
+            + "CASE WHEN m.tipo='transferencia' AND bo.id<>'efectivo' AND bd.id='efectivo' THEN 1 ELSE 0 END,d.comercio,"
+            + "(SELECT group_concat(nombre,', ') FROM (SELECT e.nombre FROM etiquetas e "
+            + "JOIN etiquetas_movimiento em ON em.etiqueta_id=e.id WHERE em.movimiento_id=m.id ORDER BY e.clave)) "
             + "FROM movimientos m LEFT JOIN cuentas co ON co.id=m.cuenta_origen_id "
             + "LEFT JOIN tipos_cuenta tor ON tor.id=co.tipo_id LEFT JOIN bancos bo ON bo.id=tor.banco_id "
             + "LEFT JOIN cuentas cd ON cd.id=m.cuenta_destino_id "
@@ -721,7 +725,8 @@ final class Registro {
                     .put("consignacion", c.getInt(27) == 1)
                     .put("referencia", cadena(c, 28))
                     .put("saldoConciliado", c.isNull(29) ? JSONObject.NULL : c.getLong(29))
-                    .put("retiro", c.getInt(30) == 1).put("comercio", cadena(c, 31)));
+                    .put("retiro", c.getInt(30) == 1).put("comercio", cadena(c, 31))
+                    .put("etiquetas", cadena(c, 32)));
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);
@@ -783,6 +788,65 @@ final class Registro {
         return valores;
     }
 
+    static synchronized ArrayList<Opcion> etiquetas(Context contexto) {
+        return opciones(contexto, "SELECT id,nombre FROM etiquetas ORDER BY clave");
+    }
+
+    static synchronized void guardarEtiquetas(Context contexto, String id, String texto) {
+        java.util.List<String> nombres = Etiquetas.leer(texto);
+        SQLiteDatabase db = db(contexto);
+        db.beginTransaction();
+        try {
+            try (Cursor movimiento = db.rawQuery("SELECT fecha FROM movimientos WHERE id=? AND eliminado_ms IS NULL",
+                    new String[]{id})) {
+                if (!movimiento.moveToFirst()) throw new IllegalStateException("El movimiento ya no está disponible.");
+                if (existe(db, "meses_cerrados", "mes", movimiento.getString(0).substring(0, 7)))
+                    throw new IllegalStateException("Reabre el mes en Reportes antes de editar.");
+            }
+            db.delete("etiquetas_movimiento", "movimiento_id=?", new String[]{id});
+            asociarEtiquetas(db, id, nombres);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar(contexto);
+    }
+
+    static synchronized void guardarEtiqueta(Context contexto, String id, String texto) {
+        String nombre = Etiquetas.nombre(texto);
+        String clave = Movimiento.normalizarAlias(nombre);
+        SQLiteDatabase db = db(contexto);
+        ContentValues valores = new ContentValues();
+        valores.put("nombre", nombre);
+        valores.put("clave", clave);
+        try {
+            if (id == null) {
+                valores.put("id", UUID.randomUUID().toString());
+                db.insertOrThrow("etiquetas", null, valores);
+            } else db.update("etiquetas", valores, "id=?", new String[]{id});
+        } catch (android.database.sqlite.SQLiteConstraintException error) {
+            throw new IllegalArgumentException("Ya existe una etiqueta con ese nombre.");
+        }
+        avisar(contexto);
+    }
+
+    static synchronized void eliminarEtiqueta(Context contexto, String id) {
+        db(contexto).delete("etiquetas", "id=?", new String[]{id});
+        avisar(contexto);
+    }
+
+    private static void asociarEtiquetas(SQLiteDatabase db, String movimiento, java.util.List<String> nombres) {
+        for (String nombre : nombres) {
+            String clave = Movimiento.normalizarAlias(nombre);
+            if (!existe(db, "etiquetas", "clave", clave)) {
+                db.execSQL("INSERT INTO etiquetas(id,nombre,clave) VALUES(?,?,?)",
+                    new String[]{UUID.randomUUID().toString(), nombre, clave});
+            }
+            db.execSQL("INSERT OR IGNORE INTO etiquetas_movimiento(movimiento_id,etiqueta_id) "
+                + "SELECT ?,id FROM etiquetas WHERE clave=?", new String[]{movimiento, clave});
+        }
+    }
+
     static final class ResultadoCsv {
         int nuevos;
         int confirmados;
@@ -834,6 +898,7 @@ final class Registro {
                 db.insertOrThrow("movimientos", null, valores);
                 CatalogoLocal.guardarMonedaMovimiento(db, fila.id, fila.moneda);
                 guardarComercio(db, fila.id, Movimiento.comercio(fila.motivo));
+                asociarEtiquetas(db, fila.id, fila.etiquetas);
                 resultado.nuevos++;
             }
             db.setTransactionSuccessful();

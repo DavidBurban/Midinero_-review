@@ -198,7 +198,7 @@ final class Respaldo {
         try (BufferedWriter escritor = new BufferedWriter(
                 new OutputStreamWriter(salida, StandardCharsets.UTF_8))) {
             escritor.write("id,fecha,tipo,estado,monto_cop,cuenta_origen,cuenta_destino,categoria,motivo,"
-                + "gmf_estado,gmf_impuesto_cop,canal,moneda,monto,medio,referencia,comercio\n");
+                + "gmf_estado,gmf_impuesto_cop,canal,moneda,monto,medio,referencia,comercio,etiquetas\n");
             for (int i = 0; i < lista.length(); i++) {
                 JSONObject item = lista.optJSONObject(i);
                 String moneda = item.optString("moneda", CatalogoLocal.COP);
@@ -219,7 +219,8 @@ final class Respaldo {
                     + csv(gmfCop) + ","
                     + csv(item.optString("origen")) + ","
                     + csv(moneda) + "," + csv(monto) + "," + csv(item.optString("medio")) + ","
-                    + csv(item.optString("referencia")) + "," + csv(item.optString("comercio")) + "\n");
+                    + csv(item.optString("referencia")) + "," + csv(item.optString("comercio")) + ","
+                    + csv(item.optString("etiquetas")) + "\n");
             }
         }
     }

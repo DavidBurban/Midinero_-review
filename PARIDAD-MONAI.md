@@ -37,7 +37,7 @@ en Ajustes.
 | Exportación e importación CSV | Exportación existente. Review 1.7.14 importa CSV con columnas configurables, vista previa, revisión de duplicados y protección de meses cerrados. La estructura exacta de un archivo exportado por MonAi se validará al recibir una muestra. |
 | Widgets de resumen, categorías y presupuestos | Review 1.7.14 ofrece cuatro widgets que usan los datos de Mi Dinero en COP. Los de presupuestos usan el mes vigente. |
 | Pagos repetitivos | Compromisos con fecha final y cuotas disponibles. Pendiente registrar automáticamente ingresos y gastos con varias frecuencias. |
-| Etiquetas y listas de movimientos | Pendientes las etiquetas y las listas independientes. |
+| Etiquetas y listas de movimientos | Review 1.7.15 permite asignar, editar y buscar etiquetas. Pendientes las listas independientes. |
 | Divisas | Registro y saldos por moneda disponibles. Pendiente la conversión automática. |
 | Dictado | La entrada por teclado funciona localmente. El dictado opcional requiere reconocimiento de voz en el dispositivo. |
 | Listas compartidas, WhatsApp, sincronización y Apple Pay | Las funciones en red requieren decidir el alcance respecto al modo local. Apple Pay corresponde a la plataforma de Apple. |

@@ -72,7 +72,7 @@ public final class Inicio extends Activity {
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
     private static final String ACCION_RAPIDA = "co.registro.movimientos.REGISTRO_RAPIDO";
-    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO }
+    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO, ETIQUETAS }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
@@ -378,6 +378,7 @@ public final class Inicio extends Activity {
                 mostrarCompromisos();
                 break;
             case COMPROMISOS:
+            case ETIQUETAS:
                 herramientas();
                 break;
             default:
@@ -399,6 +400,9 @@ public final class Inicio extends Activity {
 
     private void restaurarPagina(Pagina pagina, String id) {
         switch (pagina) {
+            case ETIQUETAS:
+                mostrarEtiquetas();
+                break;
             case QR_APOYO:
                 mostrarQrApoyo();
                 break;
@@ -1008,7 +1012,7 @@ public final class Inicio extends Activity {
     private void filtroActividad() {
         LinearLayout controles = tarjetaPagina(contenido, 8);
         controles.setBackground(cristal.superficieAsistente(false));
-        EditText consulta = campo(controles, "Buscar motivo, comercio, cuenta o categoría", consultaActividad, false);
+        EditText consulta = campo(controles, "Buscar motivo, comercio, cuenta, categoría o etiqueta", consultaActividad, false);
         consulta.setContentDescription("Buscar en movimientos");
         consulta.setTextColor(cristal.tinta);
         consulta.setHintTextColor(cristal.gris);
@@ -1057,7 +1061,7 @@ public final class Inicio extends Activity {
 
     private void representarActividad() {
         if (resultadosActividad == null || datosActividad == null) return;
-        String consulta = Movimiento.normalizarAlias(consultaActividad);
+        String consulta = consultaActividad.trim();
         ArrayList<JSONObject> visibles = new ArrayList<>();
         for (int i = 0; i < datosActividad.length(); i++) {
             JSONObject item = datosActividad.optJSONObject(i);
@@ -1092,10 +1096,12 @@ public final class Inicio extends Activity {
     }
 
     static boolean buscarMovimiento(JSONObject item, String consulta) {
+        if (consulta.startsWith("#")) return Etiquetas.coincide(item.optString("etiquetas"), consulta);
+        consulta = Movimiento.normalizarAlias(consulta);
         String original = Movimiento.normalizar(String.join(" ", item.optString("motivo"), item.optString("comercio"),
             item.optString("cuentaOrigen"), item.optString("cuentaDestino"), item.optString("banco"),
             item.optString("bancoOrigen"), item.optString("bancoDestino"), item.optString("bancoReportante"),
-            item.optString("categoria")));
+            item.optString("categoria"), item.optString("etiquetas")));
         String sinCambios = Movimiento.normalizarAlias(original);
         String normal = Movimiento.normalizarAlias(NormalizadorEntidades.menciones(original));
         String buscada = Movimiento.normalizarAlias(NormalizadorEntidades.menciones(Movimiento.normalizar(consulta)));
@@ -2120,7 +2126,102 @@ public final class Inicio extends Activity {
         enlaceAjustes(enlaces, "Presupuestos", null, this::verPresupuestos);
         enlaceAjustes(enlaces, "Compromisos", null, this::mostrarCompromisos);
         enlaceAjustes(enlaces, "Alcancías", null, this::mostrarAlcancias);
+        if (getPackageName().endsWith(".prueba")) enlaceAjustes(enlaces, "Etiquetas", null, this::mostrarEtiquetas);
         mostrarPagina(Pagina.HERRAMIENTAS, "", "Herramientas", ficha);
+    }
+
+    private void mostrarEtiquetas() {
+        LinearLayout ficha = campos();
+        ArrayList<Registro.Opcion> etiquetas = Registro.etiquetas(this);
+        accionPagina(ficha, "Nueva etiqueta", true, () -> editarEtiqueta(null));
+        if (etiquetas.isEmpty())
+            texto(ficha, "Crea una etiqueta o añádela desde el detalle de un movimiento.", 15, cristal.gris, false);
+        for (Registro.Opcion etiqueta : etiquetas) {
+            LinearLayout tarjeta = tarjetaPagina(ficha, 8);
+            enlaceAjustes(tarjeta, "#" + etiqueta.nombre, null, () -> opcionesEtiqueta(etiqueta));
+        }
+        mostrarPagina(Pagina.ETIQUETAS, "", "Etiquetas", ficha);
+    }
+
+    private void opcionesEtiqueta(Registro.Opcion etiqueta) {
+        String[] acciones = {"Ver movimientos", "Cambiar nombre", "Eliminar etiqueta"};
+        new DialogoPrivado().setTitle("#" + etiqueta.nombre).setItems(acciones, (d, i) -> {
+            if (i == 0) verMovimientosEtiqueta(etiqueta.nombre);
+            else if (i == 1) editarEtiqueta(etiqueta);
+            else new DialogoPrivado().setTitle("Eliminar #" + etiqueta.nombre)
+                .setMessage("La etiqueta se quitará de todos sus movimientos. Los registros se conservan.")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Eliminar", (x, b) -> {
+                    Registro.eliminarEtiqueta(this, etiqueta.id);
+                    mostrarEtiquetas();
+                }).show();
+        }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void editarEtiqueta(Registro.Opcion previa) {
+        LinearLayout ficha = campos();
+        EditText entrada = campo(ficha, "Nombre de la etiqueta", previa == null ? "" : previa.nombre, false);
+        entrada.setSingleLine(true);
+        AlertDialog dialogo = new DialogoPrivado().setTitle(previa == null ? "Nueva etiqueta" : "Cambiar nombre")
+            .setView(envolver(ficha)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                Registro.guardarEtiqueta(this, previa == null ? null : previa.id, entrada.getText().toString());
+                dialogo.dismiss();
+                mostrarEtiquetas();
+            } catch (IllegalArgumentException error) {
+                entrada.setError(error.getMessage());
+            }
+        });
+    }
+
+    private void editarEtiquetasMovimiento(JSONObject item) {
+        LinearLayout ficha = campos();
+        EditText entrada = campo(ficha, "Etiquetas separadas por comas", item.optString("etiquetas"), false);
+        texto(ficha, "Ejemplo: #viaje, #reembolsable", 13, cristal.gris, false);
+        ArrayList<Registro.Opcion> etiquetas = Registro.etiquetas(this);
+        if (!etiquetas.isEmpty()) {
+            ArrayList<String> nombres = new ArrayList<>();
+            nombres.add("Selecciona una etiqueta");
+            for (Registro.Opcion etiqueta : etiquetas) nombres.add(etiqueta.nombre);
+            Spinner lista = selector(ficha, "Etiquetas existentes", nombres, 0);
+            alSeleccionar(lista, () -> {
+                int seleccionada = lista.getSelectedItemPosition();
+                if (seleccionada <= 0) return;
+                String actual = entrada.getText().toString().trim();
+                String nombre = nombres.get(seleccionada);
+                if (!Etiquetas.coincide(actual, nombre)) {
+                    entrada.setText(actual.isEmpty() ? nombre : actual + ", " + nombre);
+                    entrada.setSelection(entrada.length());
+                }
+                lista.setSelection(0);
+            });
+        }
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Etiquetas del movimiento").setView(envolver(ficha))
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                String id = item.optString("id");
+                Registro.guardarEtiquetas(this, id, entrada.getText().toString());
+                dialogo.dismiss();
+                JSONObject actualizado = Registro.detalle(this, id);
+                if (actualizado != null) detalleMovimiento(actualizado);
+                else volver();
+            } catch (IllegalArgumentException | IllegalStateException error) {
+                entrada.setError(error.getMessage());
+            }
+        });
+    }
+
+    private void verMovimientosEtiqueta(String nombre) {
+        consultaActividad = "#" + nombre;
+        periodoActividad = 3;
+        filtroBanco = "";
+        filtroTipo = 0;
+        volverInicio();
+        mostrar();
+        resultadosActividad.post(() -> {
+            if (paginaActual == Pagina.INICIO) pantalla.scrollTo(0, Math.max(0, resultadosActividad.getTop() - dp(88)));
+        });
     }
 
     private void encabezadoActividad(TreeSet<String> entidades, int pendientes) {
@@ -2568,6 +2669,18 @@ public final class Inicio extends Activity {
         if (datos.getChildCount() == 0) ficha.removeView(datos);
 
         boolean cerrado = Registro.mesCerrado(this, YearMonth.from(LocalDate.parse(item.optString("fechaCivil"))));
+        if (getPackageName().endsWith(".prueba")) {
+            String etiquetas = item.optString("etiquetas");
+            LinearLayout tarjeta = tarjetaPagina(ficha, 14);
+            texto(tarjeta, "Etiquetas", 16, cristal.tinta, true);
+            if (!etiquetas.isEmpty()) {
+                for (String nombre : etiquetas.split(", "))
+                    enlaceAjustes(tarjeta, "#" + nombre, null, () -> verMovimientosEtiqueta(nombre));
+            }
+            if (!cerrado) accionPagina(tarjeta, etiquetas.isEmpty() ? "Añadir etiquetas" : "Editar etiquetas",
+                false, () -> editarEtiquetasMovimiento(item));
+            else if (etiquetas.isEmpty()) texto(tarjeta, "Sin etiquetas", 14, cristal.gris, false);
+        }
         if (cerrado) {
             texto(ficha, "Mes cerrado", 14, cristal.gris, true);
         } else {
@@ -3986,6 +4099,8 @@ public final class Inicio extends Activity {
                     texto(tarjeta, fila.motivo.isEmpty() ? "Movimiento CSV" : fila.motivo, 15, cristal.tinta, true);
                     texto(tarjeta, fila.fecha + " · " + capitalizar(fila.tipo) + " · "
                         + dinero(BigDecimal.valueOf(fila.montoCent, 2), fila.moneda), 14, cristal.gris, false);
+                    if (!fila.etiquetas.isEmpty())
+                        texto(tarjeta, String.join(", ", fila.etiquetas), 13, cristal.gris, false);
                 }
                 AlertDialog.Builder dialogo = new DialogoPrivado().setTitle("Vista previa del CSV").setView(envolver(ficha))
                     .setNegativeButton("Cancelar", null).setNeutralButton("Ajustar columnas", (d, w) ->
