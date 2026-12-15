@@ -7,9 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       publicar:
-        description: Publicar ambas ediciones firmadas en el canal público
+        description: Publicar la edición seleccionada en el canal público
         type: boolean
         default: false
+      canal:
+        description: Edición que se publica
+        type: choice
+        options: [review, estable]
+        default: review
 
 permissions:
   contents: read
@@ -43,6 +48,7 @@ jobs:
       - name: Preparar y verificar los APK
         env:
           PUBLICAR: ${{ inputs.publicar || false }}
+          CANAL: ${{ inputs.canal || 'review' }}
           REVIEW_KEYSTORE_BASE64: ${{ secrets.REVIEW_KEYSTORE_BASE64 }}
           REVIEW_STORE_PASSWORD: ${{ secrets.REVIEW_STORE_PASSWORD }}
           REVIEW_KEY_ALIAS: ${{ secrets.REVIEW_KEY_ALIAS }}
@@ -57,19 +63,25 @@ jobs:
           set -euo pipefail
           umask 077
           bin="$ANDROID_HOME/build-tools/35.0.0"
-          v=$(jq -r .version distribucion/review.json)
+          version_review=$(jq -er .version distribucion/review.json)
           mkdir entrega
-          git archive -o "entrega/MiDinero-$v-codigo.zip" HEAD
+          git archive -o "entrega/MiDinero-$version_review-codigo.zip" HEAD
           trap 'rm -f "$RUNNER_TEMP/estable.p12" "$RUNNER_TEMP/review.p12"' EXIT
           for canal in estable review; do
             prefijo=${canal^^}
             clave="${prefijo}_KEYSTORE_BASE64"
             alias="${prefijo}_KEY_ALIAS"
             huella="${prefijo}_CERT_SHA256"
+            indice="distribucion/$canal.json"
+            v=$(jq -er .version "$indice")
+            codigo=$(jq -er .codigo "$indice")
+            paquete=$(jq -er .paquete "$indice")
             apk="entrega/MiDinero-$v-$canal"
             "$bin/zipalign" -P 16 -f 4 build/outputs/apk/"$canal"/release/*-unsigned.apk "$apk-sin-firma.apk"
+            metadatos=$("$bin/aapt" dump badging "$apk-sin-firma.apk" | sed -n '1p')
+            [[ "$metadatos" == "package: name='$paquete' versionCode='$codigo' versionName='$v'"* ]]
             if [ -z "${!clave}" ] || [ -z "${!huella}" ]; then
-              if [ "$PUBLICAR" = true ]; then
+              if [ "$PUBLICAR" = true ] && [ "$CANAL" = "$canal" ]; then
                 echo "Falta la firma histórica de $canal" >&2
                 exit 1
               fi
@@ -92,24 +104,43 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.REVIEW_RELEASE_TOKEN }}
+          CANAL: ${{ inputs.canal }}
         run: |
           set -euo pipefail
           repo=DavidBurban/MiDinero-actualizaciones
           test "$(gh repo view "$repo" --json visibility -q .visibility)" = PUBLIC
-          v=$(jq -r .version entrega/review.json)
+          indice="entrega/$CANAL.json"
+          v=$(jq -er .version "$indice")
           tag="v$v"
+          apk="entrega/MiDinero-$v-$CANAL.apk"
+          test -s "$apk"
+          url=$(jq -er .pagina "$indice")
+          test "$url" = "https://github.com/$repo/releases/download/$tag/$(basename "$apk")"
+          opciones=(--latest)
+          if [ "$CANAL" = review ]; then opciones=(--prerelease --latest=false); fi
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$repo" --draft --title "Mi Dinero $v" --notes "Instalables firmados para Estable y Review."
+            gh release create "$tag" --repo "$repo" --draft "${opciones[@]}" \
+              --title "Mi Dinero $v" --notes "Instalable firmado para el canal $CANAL."
           fi
-          gh release upload "$tag" --repo "$repo" \
-            "entrega/MiDinero-$v-estable.apk" "entrega/MiDinero-$v-review.apk" \
-            entrega/estable.json entrega/review.json --clobber
-          gh release edit "$tag" --repo "$repo" --draft=false --latest
-          for canal in estable review; do
-            sha=$(gh api "repos/$repo/contents/$canal.json" --jq .sha 2>/dev/null || true)
-            noticia=$(base64 -w0 "entrega/$canal.json")
-            anterior=()
-            if [ -n "$sha" ]; then anterior=(-f "sha=$sha"); fi
-            gh api --method PUT "repos/$repo/contents/$canal.json" -f branch=main \
-              -f "message=Actualizar canal $canal a $v" -f "content=$noticia" "${anterior[@]}"
+          for archivo in "$apk" "$indice"; do
+            nombre=$(basename "$archivo")
+            if gh release view "$tag" --repo "$repo" --json assets \
+              --jq '.assets[].name' | grep -Fxq "$nombre"; then
+              carpeta="$RUNNER_TEMP/release-existente"
+              mkdir -p "$carpeta"
+              gh release download "$tag" --repo "$repo" --pattern "$nombre" --dir "$carpeta"
+              cmp "$archivo" "$carpeta/$nombre"
+            else
+              gh release upload "$tag" --repo "$repo" "$archivo"
+            fi
           done
+          gh release edit "$tag" --repo "$repo" --draft=false "${opciones[@]}"
+          curl --fail --silent --show-error --location "$url" -o "$RUNNER_TEMP/publicado.apk"
+          cmp "$apk" "$RUNNER_TEMP/publicado.apk"
+          ruta="repos/$repo/contents/$CANAL.json"
+          sha=$(gh api "$ruta" --jq .sha 2>/dev/null || true)
+          noticia=$(base64 -w0 "$indice")
+          anterior=()
+          if [ -n "$sha" ]; then anterior=(-f "sha=$sha"); fi
+          gh api --method PUT "$ruta" -f branch=main \
+            -f "message=Actualizar canal $CANAL a $v" -f "content=$noticia" "${anterior[@]}"

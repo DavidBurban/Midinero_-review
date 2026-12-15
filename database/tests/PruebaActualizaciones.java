@@ -11,13 +11,13 @@ public final class PruebaActualizaciones {
         String paqueteReview = "co.registro.movimientos.prueba";
         Actualizaciones.Version promocion = Actualizaciones.leer(estable, "estable", paqueteEstable, 16);
         if (promocion.codigo != 36 || !"1.7.10".equals(promocion.nombre)) throw new AssertionError();
-        Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 35);
-        if (preview.codigo != 36 || !"1.7.10".equals(preview.nombre)) throw new AssertionError();
+        Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 36);
+        if (preview.codigo != 37 || !"1.7.11".equals(preview.nombre)) throw new AssertionError();
         Actualizaciones.Version desdeCompilacionInterna =
             Actualizaciones.leer(review, "review", paqueteReview, 19);
         if (desdeCompilacionInterna == null || desdeCompilacionInterna.codigo != preview.codigo)
             throw new AssertionError();
-        if (Actualizaciones.leer(review, "review", paqueteReview, 36) != null) throw new AssertionError();
+        if (Actualizaciones.leer(review, "review", paqueteReview, 37) != null) throw new AssertionError();
         if (Actualizaciones.leer(estable, "estable", paqueteEstable, 36) != null) throw new AssertionError();
         rechazar(estable, "review", paqueteReview);
         rechazar(review, "estable", paqueteEstable);

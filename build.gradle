@@ -25,8 +25,8 @@ android {
         review {
             dimension 'distribucion'
             applicationIdSuffix '.prueba'
-            versionCode 36
-            versionName "1.7.10"
+            versionCode 37
+            versionName "1.7.11"
         }
     }
 }

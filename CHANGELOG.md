@@ -1,5 +1,23 @@
 # Historial de Mi Dinero
 
+## Review 1.7.11 · código 37
+
+### Añadido
+
+- Barra de navegación flotante en Inicio, Cuentas, Reportes y Ajustes del modo azul.
+- Directorio SFC en pantalla completa, con búsqueda por palabras, tildes opcionales y todos los resultados.
+- La información de la app muestra versión, código de compilación y paquete instalados.
+
+### Modificado / Mejorado
+
+- El acabado de cristal se dibuja como fondo de la fila del asistente. La portada conserva un área de desplazamiento visible y las sugerencias se muestran junto al balance.
+- El cambio entre Verde y Azul aplica la apariencia en la misma actividad. La elección se guarda en la preferencia ya existente.
+- El proceso de releases verifica y publica cada canal por separado. Review sube a 1.7.11 y Estable conserva su numeración 1.7.10.
+
+### Eliminado / Reemplazado
+
+- El diálogo de directorio con un máximo de 60 resultados se reemplazó por una lista de pantalla completa con filas reutilizables.
+
 ## Estable y Review 1.7.10 · código 36
 
 ### Añadido

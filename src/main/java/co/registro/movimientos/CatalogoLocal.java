@@ -128,16 +128,42 @@ final class CatalogoLocal {
         }
     }
 
-    static int totalDirectorio(Context contexto) {
-        try (Cursor c = Registro.db(contexto).rawQuery("SELECT count(*) FROM directorio_sfc", null)) {
-            return c.moveToFirst() ? c.getInt(0) : 0;
-        }
+    static Directorio directorio(Context contexto) {
+        return new Directorio(Registro.opciones(contexto, "SELECT tipo || '/' || codigo,nombre FROM directorio_sfc "
+            + "ORDER BY nombre COLLATE NOCASE,tipo,codigo"));
     }
 
-    static ArrayList<Registro.Opcion> buscarDirectorio(Context contexto, String consulta) {
-        String filtro = "%" + consulta.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-        return Registro.opciones(contexto, "SELECT tipo || '/' || codigo,nombre FROM directorio_sfc "
-            + "WHERE nombre LIKE ? ESCAPE '\\' ORDER BY nombre COLLATE NOCASE LIMIT 60", filtro);
+    static final class Directorio {
+        private final ArrayList<Registro.Opcion> entidades;
+        private final ArrayList<String> nombresBuscables;
+
+        Directorio(ArrayList<Registro.Opcion> entidades) {
+            this.entidades = entidades;
+            nombresBuscables = new ArrayList<>(entidades.size());
+            for (Registro.Opcion entidad : entidades)
+                nombresBuscables.add(Movimiento.normalizarAlias(entidad.nombre));
+        }
+
+        int total() { return entidades.size(); }
+
+        ArrayList<Registro.Opcion> buscar(String consulta) {
+            String normalizada = Movimiento.normalizarAlias(consulta);
+            if (normalizada.isEmpty()) return new ArrayList<>(entidades);
+            String[] palabras = normalizada.split(" ");
+            ArrayList<Registro.Opcion> resultados = new ArrayList<>();
+            for (int i = 0; i < entidades.size(); i++) {
+                String nombre = nombresBuscables.get(i);
+                boolean coincide = true;
+                for (String palabra : palabras) {
+                    if (!nombre.contains(palabra)) {
+                        coincide = false;
+                        break;
+                    }
+                }
+                if (coincide) resultados.add(entidades.get(i));
+            }
+            return resultados;
+        }
     }
 
     static ArrayList<String> monedas(Context contexto) {

@@ -112,7 +112,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.10 | 36 |
+| Review | `co.registro.movimientos.prueba` | 1.7.11 | 37 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -136,21 +136,40 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.0 a 1.7.6 | Asistente local, lectura de recibos, apariencias Verde y Azul, alcancías, buscador por fechas y reportes PDF. Se retiró el micrófono en 1.7.6. |
 | 1.7.8 y 1.7.9 | UVT 2027 por vigencia, normalización de nombres como «neki» y «dabiplata» y control de cupo de tarjetas. |
 | 1.7.10 | Cupos de 4×1000 por titular, promoción del código compartido a Estable, migración SQLite 13 y envío de CSV con el menú de Android. |
+| 1.7.11 Review | Portada azul corregida, navegación flotante en las cuatro secciones principales, cambio de apariencia en la misma actividad y directorio SFC a pantalla completa. |
 
-Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md).
+Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
+causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
 
-## Publicar Review 1.7.10 en GitHub
+## Apariencia y directorio en Review
+
+En **Ajustes → Apariencia y experiencia**, elige Clásica Verde o Liquid Glass Azul.
+**Recordar mi elección** guarda la preferencia para el próximo arranque. Ambas
+apariencias abren las mismas cuentas y movimientos. En Azul, la barra de navegación
+flotante acompaña Inicio, Cuentas, Reportes y Ajustes. La portada mantiene el asistente,
+la lectura de recibos y el registro manual al alcance del pulgar.
+
+En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la razón
+social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
+y conserva la escritura original de cada entidad.
+
+## Publicar Review 1.7.11 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Crea la etiqueta `v1.7.10` sobre `main` y titula la entrega **Mi Dinero Review 1.7.10**.
-3. Copia las notas de la versión en el changelog. Adjunta `MiDinero-1.7.10-review.apk` y, si deseas compartir el código, `MiDinero-1.7.10-codigo.zip`.
-4. Marca **Pre-release** y elige **Publish release**. Solo quienes tengan acceso al repositorio podrán descargar los archivos.
+2. Usa la etiqueta `v1.7.11` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.11** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.11-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-La actualización automática usa el [repositorio público de distribución](https://github.com/DavidBurban/MiDinero-actualizaciones).
-Allí el release debe incluir primero los APK firmados y después los índices
-`review.json` y `estable.json` deben quedar en la raíz de `main`. El archivo
-`MiDinero-1.7.10-estable-sin-firma.apk` está preparado para firmar con la clave
-histórica de Estable antes de distribuirlo como instalable.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.11
+debe mostrar compilación 37 y el paquete `co.registro.movimientos.prueba`.
+Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
+Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
+
+La actualización automática consulta el [repositorio público de distribución](https://github.com/DavidBurban/MiDinero-actualizaciones).
+En el workflow de GitHub selecciona el canal que vas a publicar. El flujo
+verifica los metadatos y la firma del APK y comprueba la descarga pública antes
+de actualizar el índice HTTPS de esa edición. Estable requiere su clave
+histórica y la validación de la migración antes de distribuirla.
 
 ## Review 1.5
 

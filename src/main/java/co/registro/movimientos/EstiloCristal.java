@@ -32,7 +32,6 @@ import android.view.animation.DecelerateInterpolator;
 final class EstiloCristal {
     final boolean oscuro;
     final boolean azul;
-    private FondoLiquidoDrawable fondoActivo;
     final int tinta;
     final int gris;
     final int verde;
@@ -89,9 +88,9 @@ final class EstiloCristal {
 
         FrameLayout marco = new FrameLayout(contexto);
         if (azul) {
-            fondoActivo = new FondoLiquidoDrawable(oscuro);
-            marco.setBackground(fondoActivo);
-            fondoActivo.vincular(marco);
+            FondoLiquidoDrawable fondo = new FondoLiquidoDrawable(oscuro);
+            marco.setBackground(fondo);
+            fondo.vincular(marco);
         } else marco.setBackgroundColor(papel);
         marco.addView(contenido, new FrameLayout.LayoutParams(-1, -1));
         contenido.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -108,9 +107,10 @@ final class EstiloCristal {
         return marco;
     }
 
-    void halos(boolean iniciar) {
-        if (fondoActivo == null) return;
-        if (iniciar) fondoActivo.iniciar(); else fondoActivo.detener();
+    void halos(View vista, boolean iniciar) {
+        if (vista == null || !(vista.getBackground() instanceof FondoLiquidoDrawable)) return;
+        FondoLiquidoDrawable fondo = (FondoLiquidoDrawable) vista.getBackground();
+        if (iniciar) fondo.iniciar(); else fondo.detener();
     }
 
     Drawable balance() {

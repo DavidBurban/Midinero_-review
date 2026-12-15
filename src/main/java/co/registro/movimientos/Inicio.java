@@ -18,12 +18,14 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
@@ -60,7 +62,7 @@ public final class Inicio extends Activity {
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
     private static final String ACCION_RAPIDA = "co.registro.movimientos.REGISTRO_RAPIDO";
-    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE }
+    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
@@ -69,6 +71,11 @@ public final class Inicio extends Activity {
     private LinearLayout contenido;
     private ScrollView pantalla;
     private View portada;
+    private View lienzoVisible;
+    private AlertDialog selectorExperiencia;
+    private ListView listaDirectorio;
+    private String consultaDirectorio = "";
+    private int posicionDirectorio;
     private final java.util.Map<String, Long> cifrasPortada = new java.util.HashMap<>();
     private ScrollView lectura;
     private Borrador registroEnPantalla;
@@ -100,13 +107,15 @@ public final class Inicio extends Activity {
 
     @Override protected void onCreate(Bundle estado) {
         boolean azul = experiencia().getBoolean("modo_azul", false);
-        if (azul) setTheme(R.style.TemaZafiro);
+        setTheme(azul ? R.style.TemaZafiro : R.style.TemaCristal);
         super.onCreate(estado);
         cristal = new EstiloCristal(this, azul);
         RespaldoSemanal.programar(this, false);
         Actualizaciones.cancelarTrabajoAnterior(this);
         if (estado != null) {
             consultaActividad = estado.getString("consultaActividad", "");
+            consultaDirectorio = estado.getString("consultaDirectorio", "");
+            posicionDirectorio = estado.getInt("posicionDirectorio");
             periodoActividad = estado.getInt("periodoActividad", 2);
             if (periodoActividad == 4) {
                 desdeActividad = LocalDate.parse(estado.getString("desdeActividad"));
@@ -124,15 +133,8 @@ public final class Inicio extends Activity {
             String mesGuardado = estado.getString("mesSeleccionado");
             if (mesGuardado != null) mesSeleccionado = YearMonth.parse(mesGuardado);
         }
-        pantalla = new ScrollView(this);
-        pantalla.setFillViewport(true);
-        contenido = new LinearLayout(this);
-        contenido.setOrientation(LinearLayout.VERTICAL);
-        int margen = margenPortada();
-        contenido.setPadding(margen, dp(8), margen, dp(20));
-        pantalla.addView(contenido);
-        portada = cristal.lienzo(pantalla, navegacionPortada());
-        setContentView(portada);
+        crearPortada();
+        presentarLienzo(portada);
         if (estado != null) {
             posicionInicio = estado.getInt("posicionInicio");
             posicionAjustes = estado.getInt("posicionAjustes");
@@ -164,10 +166,27 @@ public final class Inicio extends Activity {
         if (estado == null) selectorAlAbrir(getIntent());
     }
 
+    private void crearPortada() {
+        pantalla = new ScrollView(this);
+        pantalla.setFillViewport(true);
+        contenido = new LinearLayout(this);
+        contenido.setOrientation(LinearLayout.VERTICAL);
+        int margen = margenPortada();
+        contenido.setPadding(margen, dp(8), margen, dp(20));
+        pantalla.addView(contenido);
+        portada = cristal.lienzo(pantalla, navegacionPortada(Pagina.INICIO));
+    }
+
+    private void presentarLienzo(View vista) {
+        lienzoVisible = vista;
+        setContentView(vista);
+        vista.requestApplyInsets();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         Registro.observar(cambios);
-        cristal.halos(true);
+        cristal.halos(lienzoVisible, true);
         Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
             actualizacionPendiente = version;
             mostrarActualizacionPendiente();
@@ -177,7 +196,7 @@ public final class Inicio extends Activity {
 
     @Override protected void onPause() {
         Registro.dejarDeObservar(cambios);
-        cristal.halos(false);
+        cristal.halos(lienzoVisible, false);
         super.onPause();
     }
 
@@ -320,6 +339,7 @@ public final class Inicio extends Activity {
         }
         switch (paginaActual) {
             case APP:
+            case DIRECTORIO:
                 ajustes();
                 break;
             case HISTORIAL_CUENTA:
@@ -335,19 +355,27 @@ public final class Inicio extends Activity {
                 herramientas();
                 break;
             default:
-                paginaActual = Pagina.INICIO;
-                idDetalle = "";
-                lectura = null;
-                registroEnPantalla = null;
-                montoEnPantalla = null;
-                setContentView(portada);
-                pantalla.post(() -> pantalla.scrollTo(0, posicionInicio));
+                volverInicio();
                 break;
         }
     }
 
+    private void volverInicio() {
+        paginaActual = Pagina.INICIO;
+        idDetalle = "";
+        lectura = null;
+        listaDirectorio = null;
+        registroEnPantalla = null;
+        montoEnPantalla = null;
+        presentarLienzo(portada);
+        pantalla.post(() -> pantalla.scrollTo(0, posicionInicio));
+    }
+
     private void restaurarPagina(Pagina pagina, String id) {
         switch (pagina) {
+            case DIRECTORIO:
+                directorioEntidades();
+                break;
             case ALCANCIAS:
                 mostrarAlcancias();
                 break;
@@ -400,6 +428,9 @@ public final class Inicio extends Activity {
     @Override protected void onSaveInstanceState(Bundle estado) {
         super.onSaveInstanceState(estado);
         estado.putString("consultaActividad", consultaActividad);
+        estado.putString("consultaDirectorio", consultaDirectorio);
+        estado.putInt("posicionDirectorio", listaDirectorio == null ? posicionDirectorio
+            : listaDirectorio.getFirstVisiblePosition());
         estado.putInt("periodoActividad", periodoActividad);
         if (periodoActividad == 4) {
             estado.putString("desdeActividad", desdeActividad.toString());
@@ -909,6 +940,7 @@ public final class Inicio extends Activity {
         if (!cristal.azul) barraAsistente();
         String nombreMes = mesSeleccionado.format(DateTimeFormatter.ofPattern("MMMM uuuu", COLOMBIA));
         presentarBalance(resumenMes, nombreMes);
+        if (cristal.azul) sugerenciasPortada();
         disponibilidadPortada();
         totalCuentas();
         adelantoGastos(resumenMes.gastosCent);
@@ -1039,27 +1071,44 @@ public final class Inicio extends Activity {
         return true;
     }
 
-    private View navegacionPortada() {
-        LinearLayout marco = new LinearLayout(this);
-        marco.setOrientation(LinearLayout.VERTICAL);
-        if (cristal.azul) marco.addView(barraFlotante());
-        else marco.setBackgroundColor(cristal.superficie);
-        separador(marco);
+    private View navegacionPortada(Pagina seleccion) {
+        LinearLayout marco = campos();
         int margen = margenPortada();
         boolean ampliada = accesosEnColumna();
-        if (ampliada && !cristal.azul) {
-            Button agregar = accion("+  Añadir movimiento", true, this::nuevo);
-            LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-1, -2);
-            espacio.setMargins(margen, dp(7), margen, 0);
-            marco.addView(agregar, espacio);
+        if (cristal.azul) {
+            marco.setPadding(margen, dp(4), margen, dp(6));
+            marco.setClipChildren(false);
+            marco.setClipToPadding(false);
+            if (seleccion == Pagina.INICIO) {
+                LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-1, -2);
+                espacio.bottomMargin = dp(6);
+                marco.addView(barraFlotante(), espacio);
+            }
+        } else {
+            marco.setBackgroundColor(cristal.superficie);
+            separador(marco);
+            if (ampliada) {
+                Button agregar = accion("+  Añadir movimiento", true, this::nuevo);
+                LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-1, -2);
+                espacio.setMargins(margen, dp(7), margen, 0);
+                marco.addView(agregar, espacio);
+            }
         }
         LinearLayout barra = fila(marco);
-        barra.setPadding(margen / 2, dp(6), margen / 2, dp(4));
-        colocarDestino(barra, "Inicio", IconoPortada.Tipo.INICIO, true, () -> {
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) pantalla.smoothScrollTo(0, 0);
+        if (cristal.azul) {
+            barra.setBackground(cristal.superficieAsistente(false));
+            cristal.sombra(barra, 3);
+            barra.setPadding(dp(4), dp(3), dp(4), dp(3));
+        } else barra.setPadding(margen / 2, dp(6), margen / 2, dp(4));
+
+        colocarDestino(barra, "Inicio", IconoPortada.Tipo.INICIO, seleccion == Pagina.INICIO, () -> {
+            if (paginaActual != Pagina.INICIO) volverInicio();
+            else if (android.animation.ValueAnimator.areAnimatorsEnabled()) pantalla.smoothScrollTo(0, 0);
             else pantalla.scrollTo(0, 0);
         });
-        colocarDestino(barra, "Cuentas", IconoPortada.Tipo.FONDOS, false, this::mostrarCuentas);
+        colocarDestino(barra, "Cuentas", IconoPortada.Tipo.FONDOS, seleccion == Pagina.CUENTAS, () -> {
+            if (paginaActual != Pagina.CUENTAS) mostrarCuentas();
+        });
         if (!ampliada && !cristal.azul) {
             LinearLayout centro = columna(barra);
             centro.setGravity(Gravity.CENTER);
@@ -1068,8 +1117,12 @@ public final class Inicio extends Activity {
             agregar.setBackground(cristal.botonSolido(27, cristal.primario));
             centro.addView(agregar);
         }
-        colocarDestino(barra, "Reportes", IconoPortada.Tipo.REPORTES, false, () -> mostrarReportes(mesSeleccionado));
-        colocarDestino(barra, "Ajustes", IconoPortada.Tipo.AJUSTES, false, this::ajustes);
+        colocarDestino(barra, "Reportes", IconoPortada.Tipo.REPORTES, seleccion == Pagina.REPORTES, () -> {
+            if (paginaActual != Pagina.REPORTES) mostrarReportes(mesSeleccionado);
+        });
+        colocarDestino(barra, "Ajustes", IconoPortada.Tipo.AJUSTES, seleccion == Pagina.AJUSTES, () -> {
+            if (paginaActual != Pagina.AJUSTES) ajustes();
+        });
         return marco;
     }
 
@@ -1124,9 +1177,11 @@ public final class Inicio extends Activity {
         cristal.tacto(vista);
     }
 
-    private void mostrarPagina(Pagina pagina, String id, String titulo, LinearLayout ficha) {
+    private LinearLayout marcoPagina(Pagina pagina, String id, String titulo) {
         if (paginaActual == Pagina.INICIO && pantalla.isLaidOut()) posicionInicio = pantalla.getScrollY();
-        else if (paginaActual == Pagina.AJUSTES) posicionAjustes = lectura.getScrollY();
+        else if (paginaActual == Pagina.AJUSTES && lectura != null) posicionAjustes = lectura.getScrollY();
+        if (listaDirectorio != null) posicionDirectorio = listaDirectorio.getFirstVisiblePosition();
+        listaDirectorio = null;
         paginaActual = pagina;
         idDetalle = id;
         if (pagina != Pagina.REGISTRO) {
@@ -1150,11 +1205,19 @@ public final class Inicio extends Activity {
         tituloPagina.setPadding(dp(10), 0, 0, 0);
         texto(tituloPagina, titulo, 24, cristal.tinta, true).setAccessibilityHeading(true);
         separador(marco);
+        return marco;
+    }
 
+    private void mostrarPagina(Pagina pagina, String id, String titulo, LinearLayout ficha) {
+        LinearLayout marco = marcoPagina(pagina, id, titulo);
+        int margen = margenPortada();
         ficha.setPadding(margen, dp(12), margen, dp(24));
         lectura = envolver(ficha);
         marco.addView(lectura, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(cristal.pagina(marco));
+        if (cristal.azul && (pagina == Pagina.CUENTAS || pagina == Pagina.REPORTES || pagina == Pagina.AJUSTES)) {
+            marco.addView(navegacionPortada(pagina), new LinearLayout.LayoutParams(-1, -2));
+        }
+        presentarLienzo(cristal.pagina(marco));
         if (cristal.azul) AnimacionesIos.expandir(ficha);
         if (pagina == Pagina.AJUSTES && posicionAjustes > 0) {
             ScrollView ajustes = lectura;
@@ -1738,33 +1801,47 @@ public final class Inicio extends Activity {
     }
 
     private void mostrarSelectorExperiencia() {
+        if (selectorExperiencia != null && selectorExperiencia.isShowing()) return;
         LinearLayout lista = campos();
-        texto(lista, "Elige cómo quieres ver Mi Dinero. Tus movimientos y cuentas están disponibles en ambos estilos.",
-            15, cristal.gris, false);
         CheckBox recordar = new CheckBox(this);
-        recordar.setText("Recordar mi elección (puedes cambiarla cuando quieras en Ajustes)");
+        recordar.setText("Recordar mi elección");
         recordar.setChecked(experiencia().getBoolean("recordar_modo_interfaz", false));
+        lista.addView(recordar);
         AlertDialog dialogo = new DialogoPrivado().setTitle("Elige tu experiencia")
             .setView(envolver(lista)).setNegativeButton("Ahora no", null).create();
+        selectorExperiencia = dialogo;
+        dialogo.setOnDismissListener(d -> selectorExperiencia = null);
         for (boolean azul : new boolean[]{false, true}) {
             EstiloCristal muestra = new EstiloCristal(this, azul);
             LinearLayout tarjeta = tarjetaPagina(lista, 15);
-            tarjeta.setBackground(azul ? muestra.superficieAsistente(false) : muestra.tarjetaLectura());
             String nombre = azul ? "Nueva Experiencia Liquid Glass (Azul iOS 26)" : "Versión Clásica (Verde Original)";
             texto(tarjeta, nombre, 17, muestra.verde, true);
-            texto(tarjeta, azul ? "Barra flotante, cristal zafiro y gestos rápidos." : "Colores verdes y navegación conocida.",
-                14, muestra.gris, false);
-            activarAcceso(tarjeta, nombre, false, () -> {
+            activarAcceso(tarjeta, nombre, cristal.azul == azul, () -> {
                 experiencia().edit().putBoolean("recordar_modo_interfaz", recordar.isChecked())
                     .putBoolean("modo_azul", azul).apply();
                 dialogo.dismiss();
-                if (cristal.azul != azul) recreate();
-                else if (paginaActual == Pagina.AJUSTES) ajustes();
+                if (cristal.azul != azul) cambiarExperiencia(azul);
             });
             tarjeta.setBackground(azul ? muestra.superficieAsistente(false) : muestra.tarjetaLectura());
         }
-        lista.addView(recordar);
         dialogo.show();
+    }
+
+    private void cambiarExperiencia(boolean azul) {
+        boolean enAjustes = paginaActual == Pagina.AJUSTES;
+        if (!enAjustes) posicionInicio = pantalla.getScrollY();
+        else posicionAjustes = lectura.getScrollY();
+        String frase = entradaPortada == null ? "" : entradaPortada.getText().toString();
+        entradaPortada = null;
+        temporizadorActividad.removeCallbacks(busquedaDiferida);
+        cristal.halos(lienzoVisible, false);
+        setTheme(azul ? R.style.TemaZafiro : R.style.TemaCristal);
+        cristal = new EstiloCristal(this, azul);
+        crearPortada();
+        mostrar();
+        entradaPortada.setText(frase);
+        if (enAjustes) ajustes();
+        else volverInicio();
     }
 
     private void selectorAlAbrir(Intent intento) {
@@ -1776,54 +1853,37 @@ public final class Inicio extends Activity {
         }
     }
 
-    private View barraFlotante() {
-        LinearLayout bloque = campos();
-        bloque.setPadding(dp(12), dp(2), dp(12), dp(4));
+    private void sugerenciasPortada() {
         android.widget.HorizontalScrollView deslizable = new android.widget.HorizontalScrollView(this);
         deslizable.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = new LinearLayout(this);
         deslizable.addView(chips);
-        bloque.addView(deslizable, new LinearLayout.LayoutParams(-1, -2));
-        for (String frase : new String[]{"15k almuerzo Nequi", "850 mil ingreso", "¿Cómo voy este mes?", "Alcancías"}) {
-            Button chip = accion(frase, false, () -> {
-                if ("Alcancías".equals(frase)) mostrarAlcancias();
-                else procesarEntradaAsistente(frase, false, false);
-            });
-            LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-2, -2);
-            espacio.rightMargin = dp(5);
-            chips.addView(chip, espacio);
+        LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-1, -2);
+        espacio.bottomMargin = dp(12);
+        contenido.addView(deslizable, espacio);
+        for (String frase : new String[]{"Asistente", "15k almuerzo Nequi", "850 mil ingreso", "¿Cómo voy este mes?", "Alcancías"}) {
+            Runnable abrir = "Asistente".equals(frase) ? this::chatAsistente :
+                "Alcancías".equals(frase) ? this::mostrarAlcancias : () -> procesarEntradaAsistente(frase, false, false);
+            Button chip = accion(frase, false, abrir);
+            LinearLayout.LayoutParams desplazamiento = new LinearLayout.LayoutParams(-2, -2);
+            desplazamiento.rightMargin = dp(6);
+            chips.addView(chip, desplazamiento);
         }
-        android.widget.FrameLayout cristalera = new android.widget.FrameLayout(this);
-        cristalera.setBackground(cristal.superficieAsistente(false));
-        cristalera.setClipToOutline(true);
-        cristal.sombra(cristalera, 7);
-        if (Build.VERSION.SDK_INT >= 31) {
-            View vidrio = new View(this);
-            vidrio.setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                cristal.oscuro ? new int[]{0x66152e5e, 0x12006bab} : new int[]{0xccffffff, 0x4472c1fb}));
-            vidrio.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(14), dp(14),
-                android.graphics.Shader.TileMode.CLAMP));
-            cristalera.addView(vidrio, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        }
+    }
+
+    private View barraFlotante() {
+        // El cristal es el fondo de la fila. Solo los controles participan en su medida.
         LinearLayout acciones = new LinearLayout(this);
         acciones.setGravity(Gravity.CENTER_VERTICAL);
         acciones.setPadding(dp(4), dp(4), dp(4), dp(4));
-        cristalera.addView(acciones, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        acciones.setBackground(cristal.superficieAsistente(false));
+        cristal.sombra(acciones, 4);
         entradaPortada = entradaAsistente(acciones);
-        entradaPortada.setHint("Ej. 15k almuerzo y 4k café en Nequi…");
-        entradaPortada.setOnEditorActionListener((v, id, evento) -> {
-            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_SEND) return false;
-            enviarAsistente(entradaPortada, false);
-            return true;
-        });
-        for (IconoPortada.Tipo tipo : new IconoPortada.Tipo[]{IconoPortada.Tipo.IMPORTAR, IconoPortada.Tipo.SUMAR}) {
-            boolean recibo = tipo == IconoPortada.Tipo.IMPORTAR;
-            acciones.addView(accesoConIcono(tipo, recibo ? "Leer recibo o captura" : "Registro manual",
-                cristal.verde, 48, recibo ? this::elegirComprobante : this::nuevo));
-        }
-        bloque.addView(cristalera, new LinearLayout.LayoutParams(-1, -2));
-        return bloque;
+        botonesAsistente(acciones, entradaPortada, () -> enviarAsistente(entradaPortada, false));
+        acciones.addView(accesoConIcono(IconoPortada.Tipo.IMPORTAR, "Leer recibo o captura", cristal.verde, 48,
+            this::elegirComprobante));
+        acciones.addView(accesoConIcono(IconoPortada.Tipo.SUMAR, "Registro manual", cristal.verde, 48, this::nuevo));
+        return acciones;
     }
 
     private void cifraPortada(TextView vista, String clave, long valor) {
@@ -2734,40 +2794,86 @@ public final class Inicio extends Activity {
     }
 
     private void directorioEntidades() {
-        LinearLayout ficha = campos();
-        EditText filtro = campo(ficha, "Buscar razón social", "", false);
+        LinearLayout marco = marcoPagina(Pagina.DIRECTORIO, "", "Entidades vigiladas");
+        lectura = null;
+        int margen = margenPortada();
+        LinearLayout controles = campos();
+        controles.setPadding(margen, dp(10), margen, dp(8));
+        marco.addView(controles, new LinearLayout.LayoutParams(-1, -2));
+        EditText filtro = campo(controles, "Buscar razón social", consultaDirectorio, false);
         filtro.setSingleLine(true);
-        TextView cuenta = texto(ficha, "", 13, cristal.gris, false);
-        android.widget.ListView lista = new android.widget.ListView(this);
-        ficha.addView(lista, new LinearLayout.LayoutParams(-1, dp(280)));
-        int total = CatalogoLocal.totalDirectorio(this);
-        Runnable mostrar = () -> {
-            ArrayList<Registro.Opcion> resultados = CatalogoLocal.buscarDirectorio(this, filtro.getText().toString());
-            cuenta.setText(total + " registros SFC · " + resultados.size() + " resultados visibles");
-            lista.setAdapter(new ArrayAdapter<Registro.Opcion>(this, android.R.layout.simple_list_item_1, resultados) {
-                @Override public View getView(int posicion, View convertir, android.view.ViewGroup padre) {
-                    TextView fila = (TextView) super.getView(posicion, convertir, padre);
-                    fila.setText("▣  " + getItem(posicion).nombre);
-                    fila.setTextColor(cristal.tinta);
-                    return fila;
-                }
-            });
+        filtro.setContentDescription("Buscar razón social");
+        filtro.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        TextView cuenta = texto(controles, "", 13, cristal.gris, false);
+        cuenta.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+        CatalogoLocal.Directorio directorio = CatalogoLocal.directorio(this);
+        ListView lista = new ListView(this);
+        listaDirectorio = lista;
+        lista.setContentDescription("Razones sociales de entidades vigiladas");
+        lista.setPadding(margen, 0, margen, dp(12));
+        lista.setClipToPadding(false);
+        lista.setDivider(new android.graphics.drawable.ColorDrawable(cristal.separador()));
+        lista.setDividerHeight(dp(1));
+        ArrayAdapter<Registro.Opcion> adaptador = new ArrayAdapter<Registro.Opcion>(this,
+                android.R.layout.simple_list_item_1, new ArrayList<>()) {
+            @Override public View getView(int posicion, View convertir, ViewGroup padre) {
+                TextView fila = (TextView) super.getView(posicion, convertir, padre);
+                fila.setText(getItem(posicion).nombre);
+                fila.setTextColor(cristal.tinta);
+                fila.setTextSize(16);
+                fila.setMinHeight(dp(52));
+                return fila;
+            }
         };
-        Button buscar = accion("Buscar", true, mostrar);
-        ficha.addView(buscar);
-        texto(ficha, "El directorio incluye la razón social oficial. Verifica los productos con cada entidad.",
-            13, cristal.gris, false);
-        mostrar.run();
-        AlertDialog dialogo = new DialogoPrivado().setTitle("Directorio de entidades vigiladas").setView(ficha)
-            .setPositiveButton("Cerrar", null).show();
-        lista.setOnItemClickListener((padre, vista, posicion, id) -> {
-            Registro.Opcion elegida = (Registro.Opcion) padre.getItemAtPosition(posicion);
-            new DialogoPrivado().setTitle(elegida.nombre)
-                .setNegativeButton("Volver", null).setPositiveButton("Registrar una cuenta", (d, w) -> {
-                    dialogo.dismiss();
-                    dialogoNuevaCuenta(elegida.nombre, CatalogoLocal.bancoDeDirectorio(elegida.id));
-                }).show();
+        lista.setAdapter(adaptador);
+
+        android.widget.FrameLayout resultados = new android.widget.FrameLayout(this);
+        resultados.addView(lista, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        TextView vacio = new TextView(this);
+        vacio.setText("Sin coincidencias en el directorio");
+        vacio.setTextColor(cristal.gris);
+        vacio.setTextSize(16);
+        vacio.setGravity(Gravity.CENTER);
+        resultados.addView(vacio, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        lista.setEmptyView(vacio);
+        marco.addView(resultados, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Runnable mostrar = () -> {
+            ArrayList<Registro.Opcion> filtradas = directorio.buscar(consultaDirectorio);
+            adaptador.setNotifyOnChange(false);
+            adaptador.clear();
+            adaptador.addAll(filtradas);
+            adaptador.notifyDataSetChanged();
+            cuenta.setText(filtradas.size() + " de " + directorio.total() + " · Superintendencia Financiera de Colombia");
+            if (!filtradas.isEmpty()) lista.setSelection(Math.min(posicionDirectorio, filtradas.size() - 1));
+        };
+        filtro.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence texto, int inicio, int total, int despues) {}
+            @Override public void onTextChanged(CharSequence texto, int inicio, int anterior, int total) {
+                consultaDirectorio = texto.toString();
+                posicionDirectorio = 0;
+                mostrar.run();
+            }
+            @Override public void afterTextChanged(android.text.Editable texto) {}
         });
+        filtro.setOnEditorActionListener((v, id, evento) -> {
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            android.view.inputmethod.InputMethodManager teclado = getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (teclado != null) teclado.hideSoftInputFromWindow(filtro.getWindowToken(), 0);
+            filtro.clearFocus();
+            return true;
+        });
+        lista.setOnItemClickListener((padre, vista, posicion, id) -> {
+            Registro.Opcion elegida = adaptador.getItem(posicion);
+            new DialogoPrivado().setTitle(elegida.nombre)
+                .setNegativeButton("Volver", null).setPositiveButton("Registrar una cuenta",
+                    (d, w) -> dialogoNuevaCuenta(elegida.nombre, CatalogoLocal.bancoDeDirectorio(elegida.id))).show();
+        });
+        marco.setFocusableInTouchMode(true);
+        presentarLienzo(cristal.pagina(marco));
+        marco.requestFocus();
+        mostrar.run();
     }
 
     private void migrarNaturaleza(CuentasLocales.Saldo cuenta, NaturalezaCuenta destino) {
@@ -4101,8 +4207,10 @@ public final class Inicio extends Activity {
         texto(informacion, getString(R.string.nombre_app), 24, cristal.tinta, true);
         texto(informacion, "Creada por Cristian David Burbano Sevillano", 16, cristal.tinta, true);
         try {
-            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            if (version != null) texto(informacion, "Versión " + version, 14, cristal.gris, false);
+            android.content.pm.PackageInfo instalada = getPackageManager().getPackageInfo(getPackageName(), 0);
+            texto(informacion, "Versión " + instalada.versionName + " · Compilación " + instalada.getLongVersionCode(),
+                14, cristal.gris, false);
+            texto(informacion, getPackageName(), 13, cristal.gris, false);
         } catch (PackageManager.NameNotFoundException error) {
             android.util.Log.w("MisMovimientos", "No se pudo leer la versión", error);
         }
