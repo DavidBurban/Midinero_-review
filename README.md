@@ -65,9 +65,10 @@ el balance del mes, regístralo como gasto en Actividad.
 ## Código abierto y apoyo
 
 El código original de Mi Dinero se distribuye con licencia MIT.
-El apartado Apoyar el proyecto es voluntario. Para habilitarlo, configura
-en src/main/res/values/apoyo.xml una página HTTPS de aportes de monto libre
-que pertenezca al proyecto. Los pagos se realizan en esa página externa.
+En Review, abre **Ajustes → Apoyar el proyecto**, copia la llave Bre-B
+`@CDBS192` y pégala en la app de tu entidad. Antes de confirmar, verifica
+que el titular sea Cristian David Burbano Sevillano y elige el monto del
+aporte. Todas las funciones de Mi Dinero están disponibles gratis.
 
 ## Copia semanal (1.2)
 
@@ -112,7 +113,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.11 | 37 |
+| Review | `co.registro.movimientos.prueba` | 1.7.12 | 38 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -137,6 +138,7 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.8 y 1.7.9 | UVT 2027 por vigencia, normalización de nombres como «neki» y «dabiplata» y control de cupo de tarjetas. |
 | 1.7.10 | Cupos de 4×1000 por titular, promoción del código compartido a Estable, migración SQLite 13 y envío de CSV con el menú de Android. |
 | 1.7.11 Review | Portada azul corregida, navegación flotante en las cuatro secciones principales, cambio de apariencia en la misma actividad y directorio SFC a pantalla completa. |
+| 1.7.12 Review | Donaciones voluntarias por llave Bre-B desde Ajustes. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
@@ -153,15 +155,15 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.11 en GitHub
+## Publicar Review 1.7.12 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.11` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.11** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.11-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+2. Usa la etiqueta `v1.7.12` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.12** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.12-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.11
-debe mostrar compilación 37 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.12
+debe mostrar compilación 38 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 

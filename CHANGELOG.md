@@ -1,5 +1,11 @@
 # Historial de Mi Dinero
 
+## Review 1.7.12 · código 38
+
+### Añadido
+
+- Aportes voluntarios de monto libre por Bre-B en **Ajustes → Apoyar el proyecto**. La app muestra la llave de dale! del autor y permite copiarla para usarla en la entidad financiera.
+
 ## Review 1.7.11 · código 37
 
 ### Añadido

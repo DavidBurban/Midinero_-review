@@ -62,7 +62,7 @@ public final class Inicio extends Activity {
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
     private static final String ACCION_RAPIDA = "co.registro.movimientos.REGISTRO_RAPIDO";
-    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO }
+    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
@@ -340,6 +340,7 @@ public final class Inicio extends Activity {
         switch (paginaActual) {
             case APP:
             case DIRECTORIO:
+            case APOYO:
                 ajustes();
                 break;
             case HISTORIAL_CUENTA:
@@ -373,6 +374,9 @@ public final class Inicio extends Activity {
 
     private void restaurarPagina(Pagina pagina, String id) {
         switch (pagina) {
+            case APOYO:
+                apoyarProyecto();
+                break;
             case DIRECTORIO:
                 directorioEntidades();
                 break;
@@ -3551,6 +3555,11 @@ public final class Inicio extends Activity {
     }
 
     private void apoyarProyecto() {
+        String llave = getString(R.string.llave_apoyo_breb);
+        if (!llave.isEmpty()) {
+            apoyarPorBreB(llave);
+            return;
+        }
         Uri enlace = Uri.parse(getString(R.string.enlace_apoyo).trim());
         boolean disponible = "https".equals(enlace.getScheme()) && enlace.getHost() != null;
         AlertDialog.Builder alerta = new DialogoPrivado().setTitle("Apoyar el proyecto")
@@ -3565,6 +3574,31 @@ public final class Inicio extends Activity {
             }
         });
         alerta.show();
+    }
+
+    private void apoyarPorBreB(String llave) {
+        LinearLayout ficha = campos();
+        LinearLayout tarjeta = tarjetaPagina(ficha, 18);
+        texto(tarjeta, "Aporte voluntario", 22, cristal.tinta, true);
+        texto(tarjeta, "Mi Dinero es gratuito. Tú eliges si quieres aportar y cuánto.", 15, cristal.gris, false);
+        texto(tarjeta, "Llave Bre-B", 14, cristal.gris, true);
+        TextView llaveVisible = texto(tarjeta, llave, 28, cristal.tinta, true);
+        llaveVisible.setTextIsSelectable(true);
+        texto(tarjeta, getString(R.string.titular_apoyo_breb), 16, cristal.tinta, true);
+        texto(tarjeta, getString(R.string.entidad_apoyo_breb), 14, cristal.gris, false);
+        accionPagina(tarjeta, "Copiar llave", true, () -> {
+            android.content.ClipboardManager portapapeles = getSystemService(android.content.ClipboardManager.class);
+            if (portapapeles == null) return;
+            portapapeles.setPrimaryClip(android.content.ClipData.newPlainText("Llave Bre-B", llave));
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Llave copiada", Toast.LENGTH_SHORT).show();
+        });
+
+        LinearLayout instrucciones = tarjetaPagina(ficha, 16);
+        texto(instrucciones, "Cómo aportar", 16, cristal.tinta, true);
+        texto(instrucciones, "Abre la app de tu entidad, entra a Bre-B y elige enviar por llave. "
+            + "Pega la llave, verifica el nombre del titular y elige cuánto deseas enviar.",
+            15, cristal.gris, false);
+        mostrarPagina(Pagina.APOYO, "", "Apoyar el proyecto", ficha);
     }
 
     private void ajustes() {
