@@ -14,6 +14,14 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
 public final class Avisos extends NotificationListenerService {
+    private final java.util.concurrent.ExecutorService trabajo =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @Override public void onDestroy() {
+        trabajo.shutdown();
+        super.onDestroy();
+    }
+
     @Override public void onNotificationPosted(StatusBarNotification aviso) {
         if ((aviso.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String paquete = aviso.getPackageName();
@@ -32,18 +40,28 @@ public final class Avisos extends NotificationListenerService {
             return;
         }
         Bundle extras = aviso.getNotification().extras;
+        if (extras == null) return;
         CharSequence cuerpo = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if (cuerpo == null) cuerpo = extras.getCharSequence(Notification.EXTRA_TEXT);
         if (cuerpo == null) return;
         CharSequence titulo = extras.getCharSequence(Notification.EXTRA_TITLE, "");
-        Movimiento movimiento = Movimiento.leer(titulo + "\n" + cuerpo, banco);
+        String texto = titulo + "\n" + cuerpo;
+        if (texto.length() > 12000) return;
+        Movimiento movimiento = Movimiento.leer(texto, banco);
         if (movimiento == null) return;
         String clave = aviso.getKey() + "/" + aviso.getPostTime();
-        String id = Registro.guardar(this, movimiento, origen, clave, aviso.getPostTime());
-        if (id != null) recordar(id, movimiento.ingreso);
+        long recibido = aviso.getPostTime();
+        trabajo.execute(() -> {
+            try {
+                String id = Registro.guardar(this, movimiento, origen, clave, recibido, texto);
+                if (id != null) recordar(id, movimiento.ingreso, !Registro.duplicados(this, id).isEmpty());
+            } catch (RuntimeException error) {
+                android.util.Log.w("MiDinero", "No se pudo registrar el aviso", error);
+            }
+        });
     }
 
-    private void recordar(String id, boolean ingreso) {
+    private void recordar(String id, boolean ingreso, boolean duplicado) {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager gestor = getSystemService(NotificationManager.class);
@@ -53,7 +71,7 @@ public final class Avisos extends NotificationListenerService {
         PendingIntent accion = PendingIntent.getActivity(this, id.hashCode(), abrir, PendingIntent.FLAG_IMMUTABLE);
         gestor.notify(id, 1, new Notification.Builder(this, "motivos")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(ingreso ? "¿De dónde salió este ingreso?" : "¿En qué gastaste?")
+            .setContentTitle(duplicado ? "Posible aviso duplicado" : ingreso ? "¿De dónde salió este ingreso?" : "¿En qué gastaste?")
             .setContentIntent(accion).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .build());
     }

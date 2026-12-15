@@ -2,7 +2,7 @@
   "formato": 1,
   "canal": "estable",
   "paquete": "co.registro.movimientos",
-  "codigo": 14,
-  "version": "1.3",
+  "codigo": 16,
+  "version": "1.4",
   "pagina": "https://example.invalid/mi-dinero/estable"
 }

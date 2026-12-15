@@ -23,10 +23,15 @@ public final class CalculadoraGmf {
     /** Exceso, redondeo y umbral son supuestos que requieren validación fiscal. */
     public static Resultado calcular(long montoCent, Long acumuladoCent, Long topeCent,
                                      Base base, int tarifaPorMil, boolean reglaConfirmada) {
+        return calcular(montoCent, acumuladoCent, topeCent, base, tarifaPorMil, reglaConfirmada, 90);
+    }
+
+    public static Resultado calcular(long montoCent, Long acumuladoCent, Long topeCent,
+                                     Base base, int tarifaPorMil, boolean reglaConfirmada, int porcentajeAlerta) {
         if (montoCent <= 0 || montoCent > 99_999_999_999_999L
                 || (acumuladoCent != null && acumuladoCent < 0)
                 || (topeCent != null && topeCent < 0)
-                || tarifaPorMil < 0 || tarifaPorMil > 1000) {
+                || tarifaPorMil < 0 || tarifaPorMil > 1000 || porcentajeAlerta < 1 || porcentajeAlerta > 100) {
             throw new IllegalArgumentException("Parámetros GMF inválidos");
         }
         if (!reglaConfirmada || base == null
@@ -40,7 +45,7 @@ public final class CalculadoraGmf {
         } else if (base == Base.EXCESO) {
             long disponible = Math.max(0L, topeCent - acumuladoCent);
             gravable = montoCent - Math.min(montoCent, disponible);
-            long umbral = topeCent - topeCent / 10;
+            long umbral = (topeCent / 100) * porcentajeAlerta + ((topeCent % 100) * porcentajeAlerta + 99) / 100;
             cerca = topeCent > 0 && (acumuladoCent >= umbral || montoCent >= umbral - acumuladoCent);
         }
         long impuesto = (gravable * tarifaPorMil + 500) / 1000;

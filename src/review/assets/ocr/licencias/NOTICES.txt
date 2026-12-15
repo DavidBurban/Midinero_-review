@@ -1,0 +1,12 @@
+Tesseract4Android 4.9.0
+Copyright 2019 Adaptech s.r.o., Robert Pösel
+https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0
+Apache License 2.0
+
+Tesseract OCR 5.5.1
+https://github.com/tesseract-ocr/tesseract/tree/5.5.1
+Apache License 2.0
+
+The JPEG code is based in part on the work of the Independent JPEG Group.
+See Independent-JPEG-Group-9f.txt, Leptonica-1.85.0.txt, libpng-1.6.48.txt
+and Tesseract4Android.txt for the accompanying licenses.

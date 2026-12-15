@@ -37,6 +37,11 @@ final class Movimiento {
     private static final Pattern EXCLUIR = Pattern.compile(
         "\\b(rechazad[oa]|fallid[oa]|cancelad[oa]|no exitos[oa]|no se pudo|pendiente|revers[oa]|codigo de seguridad|codigo de verificacion)\\b");
 
+    private static final Pattern IRRELEVANTE = Pattern.compile(
+        "\\b(?:otp|clave dinamica|clave temporal|codigo de autenticacion|codigo de un solo uso"
+        + "|codigo para autorizar|codigo para confirmar|no compartas este codigo"
+        + "|consulta de saldo|publicidad|promocion exclusiva|oferta exclusiva)\\b");
+
     final String banco;
     final boolean ingreso;
     final BigDecimal monto;
@@ -54,10 +59,55 @@ final class Movimiento {
         this.medio = medio;
     }
 
-    static Movimiento leer(String texto, String bancoConocido) {
-        String normal = Normalizer.normalize(texto, Normalizer.Form.NFD)
+    static String normalizar(String texto) {
+        return Normalizer.normalize(texto, Normalizer.Form.NFD)
             .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
-        if (EXCLUIR.matcher(normal).find() || MONTO_NEGATIVO.matcher(texto).find()) return null;
+    }
+
+    static String normalizarAlias(String texto) {
+        return normalizar(texto).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+    }
+
+    static boolean coincideAlias(String normal, String palabra) {
+        return (" " + normal + " ").contains(" " + palabra + " ");
+    }
+
+    static String comercio(String texto) {
+        String normal = normalizarAlias(texto);
+        if (coincideAlias(normal, "mercamio")) return "Mercamío";
+        if (coincideAlias(normal, "mercatodo")) return "Mercatodo";
+        if (coincideAlias(normal, "d1")) return "D1";
+        if (coincideAlias(normal, "tiendas ara") || coincideAlias(normal, "en ara") || "ara".equals(normal))
+            return "Tiendas Ara";
+        if (coincideAlias(normal, "carulla")) return "Carulla";
+        if (coincideAlias(normal, "super inter") || coincideAlias(normal, "superinter")) return "Super Inter";
+        if (coincideAlias(normal, "surtifamiliar")) return "Surtifamiliar";
+        if (coincideAlias(normal, "almacenes exito") || coincideAlias(normal, "en exito")
+                || coincideAlias(normal, "exito sas") || "exito".equals(normal)) return "Éxito";
+        if (coincideAlias(normal, "uber")) return "Uber";
+        if (coincideAlias(normal, "didi")) return "DiDi";
+        if (coincideAlias(normal, "rappi") && !coincideAlias(normal, "rappi pay")) return "Rappi";
+        return "";
+    }
+
+    static boolean plataforma(String comercio) {
+        return "Uber".equals(comercio) || "DiDi".equals(comercio) || "Rappi".equals(comercio);
+    }
+
+    static String canalDePago(String texto) {
+        String normal = normalizarAlias(texto);
+        if (coincideAlias(normal, "pse")) return "PSE";
+        if (coincideAlias(normal, "transfiya") || coincideAlias(normal, "transfi ya")) return "Transfiya";
+        if (coincideAlias(normal, "qr")) return "QR";
+        if (coincideAlias(normal, "bre b")) return "Bre-B · llave";
+        if (coincideAlias(normal, "redeban")) return "Redeban";
+        return "";
+    }
+
+    static Movimiento leer(String texto, String bancoConocido) {
+        String normal = normalizar(texto);
+        if (EXCLUIR.matcher(normal).find() || IRRELEVANTE.matcher(normal).find()
+                || MONTO_NEGATIVO.matcher(texto).find()) return null;
         boolean ingreso = INGRESO.matcher(normal).find();
         if (ingreso == GASTO.matcher(normal).find()) return null;
         Matcher candidato = MONTO.matcher(texto);
@@ -98,7 +148,8 @@ final class Movimiento {
             if ("credito".equals(tarjeta.group(1))) medio = "Tarjeta de crédito";
             if ("debito".equals(tarjeta.group(1))) medio = "Tarjeta de débito";
         }
-        return new Movimiento(banco, ingreso, monto, reportante, origen, medio);
+        String canal = canalDePago(texto);
+        return new Movimiento(banco, ingreso, monto, reportante, origen, canal.isEmpty() ? medio : canal);
     }
 
     static String bancoDePaquete(String paquete) {

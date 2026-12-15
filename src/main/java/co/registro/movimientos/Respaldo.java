@@ -15,36 +15,48 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Respaldo {
     private static final String NOMBRE_DB = "mi-dinero.sqlite";
-    private static final long APP_ID_ESPERADO = 1296904248L; // 0x4D4D3038
-    private static final int VERSION_ESPERADA = 4;
-    private static final List<String> TABLAS_REQUERIDAS = Arrays.asList(
-        "bancos", "tipos_cuenta", "cuentas", "categorias", "uvt", "reglas_gmf",
-        "movimientos", "snapshots_gmf", "cierres_anuales", "preferencias", "claves_aviso_android"
-    );
+    private static final int VERSION_MINIMA = 4;
+
+    static final class Vista implements java.io.Closeable {
+        private final File archivo;
+        final int version;
+        final long movimientos;
+        final long cuentas;
+        final String desde;
+        final String hasta;
+
+        Vista(File archivo, int version, long movimientos, long cuentas, String desde, String hasta) {
+            this.archivo = archivo;
+            this.version = version;
+            this.movimientos = movimientos;
+            this.cuentas = cuentas;
+            this.desde = desde;
+            this.hasta = hasta;
+        }
+
+        @Override public void close() {
+            borrarSiExiste(archivo);
+        }
+    }
 
     private Respaldo() {}
 
     static void exportarSqlite(Context contexto, Uri destino) throws IOException {
         File copia = File.createTempFile("mi-dinero-export-", ".sqlite", contexto.getCacheDir());
         try {
-            List<String> esquema;
             synchronized (Registro.class) {
-                esquema = esquema(Registro.db(contexto));
                 Registro.prepararCheckpoint(contexto);
                 Registro.cerrarBase();
                 File actual = contexto.getDatabasePath(NOMBRE_DB);
                 Files.copy(actual.toPath(), copia.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
-            validarArchivoSqlite(copia, esquema);
+            validarArchivoSqlite(contexto, copia);
             try (InputStream entrada = new FileInputStream(copia);
                  OutputStream salida = contexto.getContentResolver().openOutputStream(destino, "wt")) {
                 if (salida == null) throw new IOException("No se pudo abrir el destino seleccionado.");
@@ -55,12 +67,13 @@ final class Respaldo {
         }
     }
 
-    static void restaurarSqlite(Context contexto, Uri origen) throws IOException {
+    static Vista previsualizar(Context contexto, Uri origen) throws IOException {
         File dbDestino = contexto.getDatabasePath(NOMBRE_DB);
         File carpeta = dbDestino.getParentFile();
         if (carpeta == null) throw new IOException("No se encontró la carpeta de base de datos.");
         Files.createDirectories(carpeta.toPath());
         File temporal = File.createTempFile("mi-dinero-restaurar-", ".sqlite", carpeta);
+        boolean listo = false;
         try {
             try (InputStream entrada = contexto.getContentResolver().openInputStream(origen);
                  FileOutputStream salida = new FileOutputStream(temporal)) {
@@ -68,30 +81,41 @@ final class Respaldo {
                 copiarFlujo(entrada, salida);
                 salida.getFD().sync();
             }
-            List<String> esquema;
-            synchronized (Registro.class) {
-                esquema = esquema(Registro.db(contexto));
-            }
-            validarArchivoSqlite(temporal, esquema);
-            // Una restauración confirmada reemplaza los datos locales. Evitar que
-            // se vuelvan a importar las preferencias históricas de este teléfono.
-            try (SQLiteDatabase copia = SQLiteDatabase.openDatabase(temporal.getPath(), null,
-                    SQLiteDatabase.OPEN_READWRITE)) {
-                copia.execSQL("INSERT OR IGNORE INTO preferencias(clave,valor) VALUES ('historial_07_importado','true')");
-            }
-            synchronized (Registro.class) {
-                Registro.prepararCheckpoint(contexto);
-                Registro.cerrarBase();
-                for (String sufijo : new String[]{"-wal", "-shm", "-journal"}) {
-                    Files.deleteIfExists(new File(dbDestino.getPath() + sufijo).toPath());
-                }
-                Files.move(temporal.toPath(), dbDestino.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            }
-            Registro.notificarCambios();
+            Vista vista = validarArchivoSqlite(contexto, temporal);
+            listo = true;
+            return vista;
         } finally {
-            borrarSiExiste(temporal);
+            if (!listo) borrarSiExiste(temporal);
         }
+    }
+
+    static void restaurarSqlite(Context contexto, Vista vista) throws IOException {
+        // Se restaura el mismo archivo privado que pasó la vista previa, no otra lectura del URI.
+        try (SQLiteDatabase copia = SQLiteDatabase.openDatabase(vista.archivo.getPath(), null,
+                SQLiteDatabase.OPEN_READWRITE)) {
+            copia.setForeignKeyConstraintsEnabled(true);
+            copia.beginTransaction();
+            try {
+                BaseLocal.aplicar(contexto, copia, vista.version, BaseLocal.VERSION);
+                copia.setVersion(BaseLocal.VERSION);
+                copia.execSQL("INSERT OR IGNORE INTO preferencias(clave,valor) VALUES ('historial_07_importado','true')");
+                copia.setTransactionSuccessful();
+            } finally {
+                copia.endTransaction();
+            }
+        }
+        validarArchivoSqlite(contexto, vista.archivo);
+        File dbDestino = contexto.getDatabasePath(NOMBRE_DB);
+        synchronized (Registro.class) {
+            Registro.prepararCheckpoint(contexto);
+            Registro.cerrarBase();
+            for (String sufijo : new String[]{"-wal", "-shm", "-journal"}) {
+                Files.deleteIfExists(new File(dbDestino.getPath() + sufijo).toPath());
+            }
+            Files.move(vista.archivo.toPath(), dbDestino.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        }
+        Registro.notificarCambios();
     }
 
     private static List<String> esquema(SQLiteDatabase db) {
@@ -107,77 +131,79 @@ final class Respaldo {
         return definiciones;
     }
 
-    private static void validarArchivoSqlite(File archivo, List<String> esquemaEsperado) throws IOException {
+    private static Vista validarArchivoSqlite(Context contexto, File archivo) throws IOException {
         if (!archivo.exists() || archivo.length() < 4096) {
             throw new IOException("El archivo seleccionado no es una base de datos SQLite válida.");
         }
-        SQLiteDatabase db = null;
-        try {
-            db = SQLiteDatabase.openDatabase(
-                archivo.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
-
-            long appId = pragmaLong(db, "PRAGMA application_id");
-            if (appId != APP_ID_ESPERADO) {
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(
+                archivo.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY)) {
+            if (pragmaLong(db, "PRAGMA application_id") != BaseLocal.APPLICATION_ID) {
                 throw new IOException("El archivo no corresponde a un respaldo de Mi Dinero.");
             }
-
             int version = (int) pragmaLong(db, "PRAGMA user_version");
-            if (version != VERSION_ESPERADA) {
+            if (version < VERSION_MINIMA || version > BaseLocal.VERSION) {
                 throw new IOException("Versión de esquema incompatible (" + version + ").");
             }
-
+            try (SQLiteDatabase referencia = SQLiteDatabase.create(null)) {
+                BaseLocal.aplicar(contexto, referencia, 0, version);
+                if (!esquema(db).equals(esquema(referencia))) {
+                    throw new IOException("Las tablas, índices o reglas de integridad del respaldo son incompatibles.");
+                }
+            }
             try (Cursor c = db.rawQuery("PRAGMA integrity_check", null)) {
                 if (!c.moveToFirst() || !"ok".equalsIgnoreCase(c.getString(0)) || c.moveToNext()) {
                     throw new IOException("La verificación de integridad de SQLite falló.");
                 }
             }
-
             try (Cursor c = db.rawQuery("PRAGMA foreign_key_check", null)) {
                 if (c.moveToFirst()) {
                     throw new IOException("El respaldo contiene referencias rotas entre tablas.");
                 }
             }
-
-            Set<String> tablas = new HashSet<>();
-            try (Cursor c = db.rawQuery(
-                    "SELECT name FROM sqlite_master WHERE type='table'", null)) {
-                while (c.moveToNext()) tablas.add(c.getString(0));
-            }
-            if (!tablas.containsAll(TABLAS_REQUERIDAS) || !esquema(db).equals(esquemaEsperado)) {
-                throw new IOException("Las tablas, índices o reglas de integridad del respaldo son incompatibles.");
+            long cuentas = pragmaLong(db, "SELECT count(*) FROM cuentas");
+            try (Cursor c = db.rawQuery("SELECT count(*),min(fecha),max(fecha) "
+                    + "FROM movimientos WHERE eliminado_ms IS NULL", null)) {
+                if (!c.moveToFirst()) throw new IOException("No se pudo leer el resumen del respaldo.");
+                return new Vista(archivo, version, c.getLong(0), cuentas, c.getString(1), c.getString(2));
             }
         } catch (RuntimeException error) {
-            throw new IOException("Archivo SQLite dañado o ilegible: " + error.getMessage(), error);
-        } finally {
-            if (db != null) db.close();
+            throw new IOException("Archivo SQLite dañado o ilegible.", error);
         }
     }
 
     static void exportarCsv(Context contexto, Uri destino) throws IOException {
-        JSONArray lista = Registro.lista(contexto);
+        exportarCsv(contexto, destino, Registro.lista(contexto));
+    }
+
+    static void exportarCsv(Context contexto, Uri destino, JSONArray lista) throws IOException {
         try (OutputStream salida = contexto.getContentResolver().openOutputStream(destino, "wt")) {
             if (salida == null) throw new IOException("No se pudo abrir el destino CSV.");
             salida.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
             try (BufferedWriter escritor = new BufferedWriter(
                     new OutputStreamWriter(salida, StandardCharsets.UTF_8))) {
-                escritor.write("id,fecha,tipo,estado,monto_cop,cuenta_origen,cuenta_destino,categoria,motivo,gmf_estado,gmf_impuesto_cop,canal\n");
+                escritor.write("id,fecha,tipo,estado,monto_cop,cuenta_origen,cuenta_destino,categoria,motivo,"
+                    + "gmf_estado,gmf_impuesto_cop,canal,moneda,monto,medio,referencia,comercio\n");
                 for (int i = 0; i < lista.length(); i++) {
                     JSONObject item = lista.optJSONObject(i);
+                    String moneda = item.optString("moneda", CatalogoLocal.COP);
+                    String monto = item.optString("monto");
                     String gmfCop = item.isNull("gmfCent")
                         ? ""
                         : java.math.BigDecimal.valueOf(item.optLong("gmfCent"), 2).toPlainString();
                     escritor.write(csv(item.optString("id")) + ","
                         + csv(item.optString("fechaCivil")) + ","
-                        + csv(item.optString("tipo")) + ","
+                        + csv(item.isNull("saldoConciliado") ? item.optString("tipo") : "ajuste") + ","
                         + csv(item.optString("estado")) + ","
-                        + csv(item.optString("monto")) + ","
+                        + csv(CatalogoLocal.COP.equals(moneda) ? monto : "") + ","
                         + csv(item.optString("cuentaOrigen")) + ","
                         + csv(item.optString("cuentaDestino")) + ","
                         + csv(item.optString("categoria")) + ","
                         + csv(item.optString("motivo")) + ","
                         + csv(item.optString("gmfEstado")) + ","
                         + csv(gmfCop) + ","
-                        + csv(item.optString("origen")) + "\n");
+                        + csv(item.optString("origen")) + ","
+                        + csv(moneda) + "," + csv(monto) + "," + csv(item.optString("medio")) + ","
+                        + csv(item.optString("referencia")) + "," + csv(item.optString("comercio")) + "\n");
                 }
             }
         }

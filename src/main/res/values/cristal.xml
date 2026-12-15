@@ -1,0 +1,10 @@
+<resources>
+    <style name="TemaCristal" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#087B61</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="TemaZafiro" parent="TemaCristal">
+        <item name="android:colorAccent">#2563EB</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+</resources>

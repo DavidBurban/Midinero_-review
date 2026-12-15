@@ -55,3 +55,23 @@ Review y se promueve a Estable tras verificarlo en Android.
 6. Prueba Ocultar montos y el bloqueo de capturas en Ajustes. El modo discreto
    enmascara importes que se consultan. La edición y las exportaciones
    conservan los valores. El bloqueo de capturas aplica a la app y sus diálogos.
+
+## Entregas por módulo a partir de Review 1.6.0
+
+| Módulo | Disponible en 1.6.0 | Próximos cambios |
+|---|---|---|
+| Registro y cuentas | Saldo de apertura y por cuenta, consolidado por moneda, cinco favoritas, último uso, registro rápido, traslados con comisión, bolsillos, archivo, calculadora y duplicación | Recurrencias, etiquetas y adjuntos |
+| Colombia | Cuenta marcada, acumulado local de 350 UVT, alertas en registro y simulación | Registro de GMF efectivamente cobrado y conciliación, deducciones de nómina, cupo y cuotas de tarjetas |
+| Control | Límites mensuales y avance al 80 % y 100 %, compromisos y monedas independientes | Presupuesto acumulable, metas, deudas con abonos, vencimientos, fondo de emergencia, regla 50/30/20, gastos hormiga, listas de mercado y tasas manuales |
+| Reportes | Balance mensual, distribución por categorías en barras, filtros por banco y estado, CSV | Torta por periodo, comparación mensual, flujo anual, calendario, búsqueda por criterios, proyecciones, ranking, patrimonio neto, rango en CSV y resumen semanal |
+| Privacidad y rapidez | SQLite local, copia semanal local, montos ocultos, bloqueo de capturas, atajos del ícono, avisos opcionales y categorías editables por nombre | Respaldo cifrado y recordatorio de 7/15 días, PIN o biometría, AMOLED, widget, categorías con iconos y colores, y papelera recuperable |
+
+## Gestión por cuenta desde 1.6.1 Review
+
+| Disponible | Pendiente |
+|---|---|
+| Jerarquía y orden, conciliación, límite, estado pendiente, historial y CSV mensual por cuenta | Tarjetas vinculadas, disponibilidad tras descontar facturas y distribución patrimonial por entidad |
+| Retiros y consignaciones, arqueo COP, referencias y medios, categoría de comisiones, registro manual de rendimientos | Alertas programadas y detector de suscripciones, intereses programados y checklist quincenal |
+| Comercios reconocidos, comparación mensual, PSE, accesos para clasificar Uber/DiDi/Rappi, fecha flexible y prueba de avisos sin guardar | Modo conductor completo, gastos operativos, servicios por plataforma, factura dividida, sucursales, propinas y recargos, descuentos y cashback, alertas por cadena |
+| Bandeja de pendientes, filtros de avisos y reglas personalizadas existentes | Ampliar formatos con muestras reales, importación de extractos, alertas y agrupación múltiple, registro opcional de avisos, detección de cobros repetidos en un canal |
+| Cierre de meses terminados, respaldos SQLite versionados | Rango personalizado de exportación y diagnóstico de la base, reto de días sin gastos, dependencia digital y ranking de plataformas |

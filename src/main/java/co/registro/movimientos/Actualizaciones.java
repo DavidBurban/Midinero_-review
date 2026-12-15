@@ -38,6 +38,42 @@ public final class Actualizaciones extends JobService {
         return contexto.getSharedPreferences("actualizaciones", Context.MODE_PRIVATE);
     }
 
+    static String fuente(Context contexto) {
+        return datos(contexto).getString("fuente", contexto.getString(R.string.fuente_actualizaciones)).trim();
+    }
+
+    static synchronized void comprobarAlAbrir(Context contexto) {
+        SharedPreferences opciones = datos(contexto);
+        Context app = contexto.getApplicationContext();
+        String origen = fuente(app);
+        if (origen.isEmpty()) return;
+        android.net.ConnectivityManager red = app.getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network activa = red == null ? null : red.getActiveNetwork();
+        android.net.NetworkCapabilities capacidades = activa == null ? null : red.getNetworkCapabilities(activa);
+        if (capacidades == null || !capacidades.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
+        long ahora = System.currentTimeMillis();
+        long previa = opciones.getLong("ultima_apertura", 0L);
+        if (ahora >= previa && ahora - previa < TimeUnit.HOURS.toMillis(6)) return;
+        opciones.edit().putLong("ultima_apertura", ahora).apply();
+        new Thread(() -> {
+            try {
+                avisarConsulta(app, origen);
+            } catch (Exception error) {
+                android.util.Log.d("MiDinero", "Comprobación silenciosa sin resultado");
+            }
+        }, "MiDinero-actualizacion-al-abrir").start();
+    }
+
+    private static void avisarConsulta(Context contexto, String origen) throws Exception {
+        Version version = consultar(contexto, origen);
+        if (version == null || Thread.currentThread().isInterrupted()) return;
+        synchronized (Actualizaciones.class) {
+            SharedPreferences opciones = datos(contexto);
+            if (origen.equals(fuente(contexto)) && version.codigo > opciones.getLong("avisada", 0)
+                    && publicar(contexto, version)) opciones.edit().putLong("avisada", version.codigo).apply();
+        }
+    }
+
     static String canal(Context contexto) {
         return contexto.getPackageName().endsWith(".prueba") ? "review" : "estable";
     }
@@ -53,7 +89,7 @@ public final class Actualizaciones extends JobService {
 
     static boolean programar(Context contexto) {
         JobScheduler gestor = contexto.getSystemService(JobScheduler.class);
-        if (datos(contexto).getString("fuente", "").isEmpty()) {
+        if (fuente(contexto).isEmpty()) {
             gestor.cancel(TRABAJO);
             return false;
         }
@@ -122,17 +158,11 @@ public final class Actualizaciones extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters parametros) {
-        SharedPreferences opciones = datos(this);
-        String fuente = opciones.getString("fuente", "");
+        String fuente = fuente(this);
         if (fuente.isEmpty()) return false;
         Thread hilo = new Thread(() -> {
             try {
-                Version version = consultar(this, fuente);
-                if (version != null && !Thread.currentThread().isInterrupted()
-                        && fuente.equals(opciones.getString("fuente", ""))
-                        && version.codigo > opciones.getLong("avisada", 0)) {
-                    if (publicar(version)) opciones.edit().putLong("avisada", version.codigo).apply();
-                }
+                avisarConsulta(this, fuente);
             } catch (Exception error) {
                 android.util.Log.w("MiDinero", "No se pudo consultar la nueva versión", error);
             } finally {
@@ -152,21 +182,21 @@ public final class Actualizaciones extends JobService {
         return false;
     }
 
-    private boolean publicar(Version version) {
+    private static boolean publicar(Context contexto, Version version) {
         if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                && contexto.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
-        NotificationManager gestor = getSystemService(NotificationManager.class);
+        NotificationManager gestor = contexto.getSystemService(NotificationManager.class);
         if (!gestor.areNotificationsEnabled()) return false;
         gestor.createNotificationChannel(new NotificationChannel(
             CANAL, "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT));
         if (gestor.getNotificationChannel(CANAL).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
-        PendingIntent enlace = PendingIntent.getActivity(this, (int) version.codigo, abrir(version),
+        PendingIntent enlace = PendingIntent.getActivity(contexto, (int) version.codigo, abrir(version),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        gestor.notify(TRABAJO, new Notification.Builder(this, CANAL)
+        gestor.notify(TRABAJO, new Notification.Builder(contexto, CANAL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Nueva versión de " + getApplicationInfo().loadLabel(getPackageManager()))
+            .setContentTitle("Nueva versión de " + contexto.getApplicationInfo().loadLabel(contexto.getPackageManager()))
             .setContentText("Versión " + version.nombre + " disponible")
             .setContentIntent(enlace).setAutoCancel(true).build());
         return true;

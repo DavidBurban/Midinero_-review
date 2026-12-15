@@ -88,6 +88,7 @@ public final class RespaldoSemanal extends JobService {
         long anterior = estado.getLong("ultimo", 0);
         if (!ahora && anterior > 0 && momento >= anterior && momento - anterior < TimeUnit.HOURS.toMillis(24)) return;
 
+        estado.edit().putLong("ultimo_intento", momento).apply();
         Uri arbol = Uri.parse(ruta);
         Uri carpeta = DocumentsContract.buildDocumentUriUsingTree(arbol, DocumentsContract.getTreeDocumentId(arbol));
         String identificador = UUID.randomUUID().toString().substring(0, 8);

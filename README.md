@@ -1,7 +1,7 @@
-# Mi Dinero 1.0
+# Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-mi-dinero.sqlite, user_version 4 y application_id 0x4D4D3038. En una primera
+mi-dinero.sqlite y application_id 0x4D4D3038. Estable 1.4 usa el esquema 4 y Review 1.5 usa el esquema 5. En una primera
 apertura desde 0.7.1 se importa el registro anterior una sola vez.
 
 La base de la fase 2 se reconstruyó desde el historial de desarrollo y el
@@ -113,9 +113,255 @@ clave original. Sin fuentes publicadas la app sigue funcionando localmente.
 
 | Canal | Nombre de la app | Versión | Código Android |
 |---|---|---|---:|
-| Estable | Mi Dinero | 1.3 | 14 |
-| Review | Mi Dinero Review | 1.3.5 Preview | 15 |
+| Estable | Mi Dinero | 1.4 | 16 |
+| Review | Mi Dinero Review | 1.7.5 | 31 |
 
-La compilación Estable 1.3 se conserva como referencia. Review 1.3.5
-actualiza Review 1.3 mediante la misma identidad de aplicación y firma.
+Estable 1.4 se compila con la instantánea del tag `v1.4.0-preview` y
+el identificador `co.registro.movimientos`. Incluye los atajos, la calculadora,
+las fechas rápidas, duplicar, seguir anotando, compartir avisos y la privacidad
+visual de la 1.4. Usa SQLite 4. Para instalarla sobre Estable 1.3 conservando
+los datos, se necesita la misma clave de firma usada en esa instalación.
 Los ejemplos de fuentes HTTPS conservan la versión de su propio canal.
+
+## Review 1.5
+
+- La portada tiene superficies de cristal, tema claro u oscuro según Android,
+  y barras transparentes. Android 12 o posterior puede aplicar desenfoque.
+- En **Ajustes → Reglas de avisos**, configura palabras que sugieran cuenta
+  y categoría. El aviso queda pendiente hasta que confirmes los datos.
+- En **Revisar avisos**, compara posibles duplicados o confirma cuenta y
+  categoría. Se sugieren avisos del mismo banco y día recibidos por canales
+  distintos dentro de 20 minutos, con una diferencia de hasta el 1 % y un
+  máximo de $500 COP. Al fusionar, eliges el registro que conservarás.
+- En **Presupuestos**, fija un límite por categoría para el mes seleccionado.
+  El avance solo usa gastos confirmados, incluidas comisiones registradas.
+- Antes de restaurar una copia se muestran las fechas y cantidades y se
+  revisa el esquema, la integridad y las llaves foráneas. La versión Review
+  1.5 abre copias de esquema 4 y 5. Estable 1.4 requiere una copia del esquema 4.
+- Estable conserva la instantánea 1.4 en `src/estable/congelado/`. Review
+  compila `src/main/` y las migraciones de `database/migrations/`.
+  Se pueden compilar por separado con `assembleEstableRelease` y
+  `assembleReviewRelease`. Guarda una copia de esquema 4 si piensas volver
+  a una instalación anterior.
+
+Para probar 1.5 en Android, guarda una copia desde Review 1.4 y actualiza
+sobre esa instalación. Comprueba tus movimientos, cambia el tema del
+sistema, pega un aviso ficticio con una palabra de tus reglas, configura
+un presupuesto pequeño y guarda un gasto que lo supere. Abre **Restaurar
+respaldo**, selecciona la copia 1.4 y cancela en la vista previa para
+comprobar que tus datos actuales siguen ahí.
+
+## Portada de Review 1.5.5.1
+
+La portada pone el balance y **Añadir movimiento** en primer plano. El
+selector de mes y el icono para ocultar montos quedan dentro de la tarjeta
+del balance. **Importar aviso**, **Revisar avisos**, **Presupuestos** y
+**Compromisos** comparten un panel con espacios entre los accesos.
+
+**Inicio**, **Fondos**, **Reportes** y **Ajustes** se abren desde la barra
+inferior. La barra tiene su propio espacio fuera del contenido desplazable.
+Los accesos se redistribuyen en pantallas estrechas o con texto grande.
+Los cambios de mes y filtros usan una transición de opacidad sin animar
+las posiciones de las filas. Se mantiene el esquema SQLite 5.
+
+## Pantallas de lectura de Review 1.5.5.2
+
+Ajustes, Detalles de la app y las fichas de movimientos y compromisos
+se abren a pantalla completa. La flecha superior y Atrás de Android
+regresan a la pantalla anterior. Las confirmaciones y formularios usan
+una superficie opaca en ambos temas.
+
+## Review 1.5.6
+
+El botón **Añadir movimiento** queda visible al recorrer la actividad.
+**Herramientas** reúne los avisos pendientes, los presupuestos y los
+compromisos. El inicio muestra una distribución por categoría cuando
+hay gastos confirmados y permite abrir el reporte mensual a pantalla
+completa. El modo discreto también oculta esa distribución.
+
+## Review 1.5.7
+
+Inicio muestra el balance en grande, tarjetas separadas de ingresos y gastos,
+y columnas de gasto por categoría. La barra inferior integra el botón **+**.
+El registro desde ese botón abre el monto, el tipo y la fecha en una pantalla
+propia y continúa con el flujo existente de cuentas y motivo.
+Los accesos de importación y herramientas están junto a la marca.
+
+## Review 1.5.8
+
+En **Ajustes → Cuentas y categorías → Añadir cuenta**, elige la entidad y
+el producto. **Otra entidad** permite registrar un banco o una billetera
+propia. El catálogo incluye los 31 establecimientos bancarios del
+listado de la SFC y entidades adicionales. La persona indica el producto
+que tiene con la entidad. El listado se consultó el 13 de diciembre de 2026.
+
+Una cuenta puede usar COP u otro código de 3 a 8 caracteres. Inicio y
+Reportes muestran un saldo por moneda. Los presupuestos se calculan en
+COP y los traslados requieren cuentas de la misma moneda. Cada importe
+admite hasta dos decimales. El CSV incluye moneda e importe original.
+
+En **4×1000 y UVT**, marca las cuentas a las que la entidad aplica el
+beneficio de 350 UVT. La selección rige desde el día en que se guarda.
+El simulador estima el impuesto con los retiros previos del mes que
+compartan ese tope. Confirma con tu entidad qué retiros y productos
+aplican y valida el criterio de exceso con un contador antes de publicar.
+
+La Resolución DIAN 000238 de 2025 fijó la UVT de 2026 en $52.374 COP.
+Al comenzar 2027 se habilita el registro de la UVT de ese año con la
+referencia de la resolución correspondiente. Si el valor anual sigue
+pendiente, el resultado queda **Por confirmar**. Los cálculos ya
+guardados conservan su UVT y su tope.
+
+SQLite 6 usa el mismo identificador de aplicación. Puedes importar
+respaldos de esquemas 4 y 5 en esta edición. Un respaldo SQLite 6
+requiere una edición que admita ese esquema.
+
+- [Entidades vigiladas de la Superintendencia Financiera](https://www.datos.gov.co/Hacienda-y-Cr-dito-P-blico/Entidades-vigiladas-por-la-Superfinanciera/sr9n-792w)
+- [Resolución DIAN 000238 de 2025](https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm)
+- [Estatuto Tributario, artículos 879 y 881-1](https://normograma.dian.gov.co/dian/compilacion/docs/estatuto_tributario.htm)
+
+## Review 1.5.9
+
+Usa **+ → Consignar efectivo** para registrar una recarga en tiendas o
+corresponsales. Escribe el monto acreditado y elige la billetera de efectivo
+y la cuenta que recibió la recarga. Puedes anotar el punto, por ejemplo OXXO.
+La consignación queda como un traslado propio. Si registras una comisión,
+solo la comisión se suma a tus gastos.
+
+## Review 1.6.0
+
+- En **Cuentas**, abre una billetera y toca **Fijar como favorita**. Puedes
+  fijar cinco. **+ → Guardar rápido** usa monto, categoría y cuenta, con la
+  última cuenta de ese tipo o la primera favorita como sugerencia. En
+  **Registro con detalles** puedes añadir motivo y registrar comisiones.
+- En **Cuentas → Saldo de apertura**, anota lo que tenías al comienzo del
+  día elegido. El saldo registrado suma movimientos confirmados desde
+  entonces. Inicio suma saldos por moneda e incluye cuentas archivadas.
+  **Fondos anotados manualmente** sigue disponible desde Cuentas.
+- Para pasar dinero a otra cuenta, usa **+ → Transferencia** o
+  **Consignar efectivo**. Una comisión registrada es un gasto independiente.
+  Los bolsillos apartan parte del saldo y muestran cuánto queda libre.
+- En **Ajustes → Cuentas y categorías → 4×1000 y UVT**, consulta el avance
+  de 350 UVT en cuentas marcadas. El acumulado toma los débitos confirmados
+  registrados durante la vigencia de la marca. Puedes usar el valor que
+  indique tu entidad en el simulador. El impuesto mostrado es una estimación.
+- Review usa SQLite 7 y puede restaurar copias de esquemas 4, 5 y 6.
+  Conserva una copia de la versión anterior si piensas volver a ella.
+
+## Review 1.6.1
+
+- Abre **Cuentas** y toca una cuenta. En **Prioridad y límite** puedes
+  marcarla como secundaria, moverla dentro de su grupo y definir un saldo
+  máximo orientativo. En una instalación nueva puedes activar **Efectivo**
+  desde **Cuentas archivadas**. En una actualización se conserva su estado.
+- En **Conciliar saldo**, escribe el saldo que muestra tu entidad y confirma
+  el ajuste. La diferencia queda en el historial de la cuenta y fuera de los
+  totales del mes, los presupuestos y el GMF. Si identificas una comisión
+  concreta, anótala como gasto bancario para conservar su categoría.
+- Usa **Retirar a efectivo** o **Consignar desde efectivo**. Los dos lados
+  se actualizan al confirmar. En el formulario detallado puedes anotar una
+  referencia e indicar si el movimiento todavía está pendiente. En una
+  billetera COP puedes contar billetes y monedas y conciliar el total.
+- **Ver historial** muestra los movimientos, flujos y saldo diario de la
+  cuenta. Incluye CSV por cuenta y mes. En **Reportes** se puede cerrar o
+  reabrir un mes terminado. Los pendientes deben resolverse antes del cierre.
+- **Ajustes → Probar un aviso** analiza un texto de ejemplo sin guardarlo.
+  Se sugieren nombres de comercios conocidos y se reconoce el medio de pago
+  cuando viene en el texto. En la bandeja de avisos puedes ajustar la fecha
+  y clasificar un aviso de Uber, DiDi o Rappi según corresponda.
+  **Reportes → Comparar comercios** compara dos meses con los gastos
+  confirmados que tienen un comercio reconocido.
+- Review usa SQLite 8 y abre copias de los esquemas 4 a 7. Conserva la copia
+  anterior a la actualización si necesitas volver a la versión previa.
+
+## Review 1.6.2
+
+- En **Cuentas**, al crear una cuenta en COP o abrir **Naturaleza de la cuenta**,
+  elige depósito de bajo monto o depósito ordinario / cuenta de ahorros. Nequi
+  y DaviPlata sugieren bajo monto al crearlos. El catálogo anterior se conserva
+  y la migración infiere el tipo solo si el producto anterior lo identifica.
+  Los cambios en cuentas existentes rigen desde la fecha de edición.
+- El límite operativo de bajo monto se estima con **210,50 UVT** para el saldo
+  y para los débitos del mes calendario. A $52.374 por UVT equivale a
+  **$11.024.727 COP**. La alerta se activa al superar el 82 % en cualquiera
+  de los dos, incluida la proyección al guardar un movimiento. Las salidas
+  confirmadas del depósito incluyen comisiones registradas y excluyen los
+  ajustes de conciliación. El registro muestra cuánto queda de cada cupo.
+  Las alertas son informativas y la entidad determina las restricciones.
+- En **Ajustes → Cuentas y categorías → 4×1000 y UVT**, puedes elegir una
+  cuenta ordinaria para estimar el beneficio local de 350 UVT. Las demás
+  ordinarias se simulan al 4×1000 sobre el débito íntegro. Si una copia
+  anterior tiene varias marcas ordinarias, las conserva y pide elegir una.
+  Los depósitos de bajo monto se simulan aparte con 65 UVT y 4×1000 sobre
+  el excedente. La app guarda una estimación fiscal. El movimiento de
+  impuesto efectivamente cobrado se registra por separado al verlo en el banco.
+- El parámetro de UVT es anual y editable. Usa $52.374 COP como valor de
+  referencia cuando falta el oficial para el año. Cambiarlo conserva los
+  snapshots históricos. SQLite 9 admite importación de copias SQLite 4 a 8.
+- El límite operativo corresponde al régimen de depósitos de bajo monto
+  del Decreto 2555 de 2010. Para el beneficio de 65 UVT, el Estatuto
+  Tributario, art. 879, numeral 25 y parágrafo 4, establece condiciones de
+  titularidad y un depósito beneficiado por entidad. La cuenta ordinaria
+  marcada es un criterio de estimación local. El art. 881-1 prevé el
+  beneficio sin necesidad de marcar una sola cuenta con el sistema de
+  información aplicable. Corrobora con tu entidad cómo se ejecuta en cada
+  producto. [Estatuto Tributario en el normograma DIAN](https://normograma.dian.gov.co/dian/compilacion/docs/estatuto_tributario.htm).
+
+## Review 1.6.3
+
+- **Ajustes → Perfil del usuario** guarda de forma local si el titular
+  declara ser mayor de edad. Empieza activado. En las billeteras con
+  la restricción configurada, un perfil menor solo puede guardar la
+  naturaleza de depósito de bajo monto. Cambiar de perfil conserva los
+  registros y las clasificaciones anteriores.
+- El **Directorio de entidades vigiladas** contiene 456 registros de
+  la SFC consultados el 14 de diciembre de 2026. El alta de cuenta muestra
+  las marcas solicitadas con su icono, color y opciones de producto, y
+  conserva «Otra entidad personalizada». La razón social del directorio
+  no acredita disponibilidad de un producto. Las marcas de productos
+  pueden conservarse para registrar cuentas históricas.
+- Una cuenta migrable permite confirmar el cambio de depósito de bajo
+  monto a ahorros u ordinario si el titular ya lo hizo con su entidad.
+  Mi Dinero conserva el ID de cuenta, sus movimientos, saldo y alias de
+  avisos. Guarda una vigencia nueva sin tocar los cálculos históricos.
+- Se distinguen bajo monto, ordinario, ahorros y corriente. Bajo monto
+  mantiene la alerta de 210,50 UVT y su estimación separada de 65 UVT.
+  El selector de una cuenta marcada para estimar 350 UVT admite ordinario,
+  ahorros y corriente y avisa al alcanzar el 85 %. Para corriente, verifica
+  cualquier exención con la entidad. Las reglas de Mi Dinero son
+  estimaciones y no ejecutan cambios ni cobros en el banco.
+- Review usa SQLite 10 y admite respaldos de 4 a 9. Estable sigue en 1.4.
+
+[Directorio de entidades vigiladas de la SFC](https://www.datos.gov.co/d/sr9n-792w)
+
+## Review 1.7.0
+
+- Escribe «15k almuerzo en Nequi» en la portada. Revisa el monto, la cuenta,
+  el motivo, la categoría y la fecha antes de guardar. Reconoce gastos,
+  ingresos, traslados propios y sumas con `+`. Usa el catálogo de cuentas,
+  los alias de avisos y movimientos confirmados recientes para sugerir datos.
+- El botón de micrófono requiere un reconocedor local de Android con español.
+  Desde Android 12 usa el reconocedor en el dispositivo. En Android 10 y 11
+  requiere abrirlo con el teléfono desconectado y con el idioma ya instalado.
+- El disponible diario usa saldos confirmados en cuentas activas, reserva
+  bolsillos y compromisos pendientes hasta fin de mes y aplica el presupuesto
+  restante cuando existe. Reparte el importe entre los días restantes,
+  incluyendo hoy. Los gastos hormiga se miden en COP hasta $10.000 por compra.
+- Comparte texto, una imagen o un PDF hacia Mi Dinero Review. El OCR en español
+  viene incluido y lee la primera página de los PDF. Confirma el resultado
+  antes de registrarlo.
+- El análisis con Gemini se habilita con una clave personal en Ajustes y pide
+  confirmación por cada comprobante. Solo envía la imagen seleccionada y puede
+  consumir el cupo de esa clave. La clave queda cifrada con Android Keystore.
+- La base de Review conserva el esquema 10. El identificador de paquete y el
+  flujo de actualización de Review siguen siendo los de la compilación 1.6.3.
+
+## Review 1.7.5
+
+- Elige Clásica Verde o Nueva Azul desde la apertura y desde Ajustes. El modo de interfaz se guarda aparte de los datos.
+- Escribe «15k almuerzo y 4k café en Nequi» y revisa ambos movimientos antes de guardarlos en una sola operación.
+- Abre Reportes para filtrar por un segmento del anillo. Crea alcancías desde el acceso rápido, Ajustes o Herramientas. El dinero apartado es un seguimiento manual.
+- Los atajos, la calculadora, las fechas rápidas, la duplicación, el registro continuo, el texto compartido, la privacidad, los alias, la fusión, los presupuestos, la restauración con vista previa, CSV, compromisos, patrimonio y 4×1000 usan las mismas rutas en ambas vistas.
+- SQLite 11 añade las alcancías. La distribución firma Review con su certificado histórico. Actions usa `REVIEW_KEYSTORE_BASE64`, `REVIEW_STORE_PASSWORD`, `REVIEW_KEY_ALIAS` y `REVIEW_KEY_PASSWORD`; para publicar requiere `REVIEW_RELEASE_TOKEN` con escritura en el canal público inicializado en `main`.
+- El endpoint previsto es `https://raw.githubusercontent.com/DavidBurban/MiDinero-actualizaciones/main/review.json`. El canal público debe existir para que responda.
+- [Historial de cambios y compatibilidad](CHANGELOG.md)

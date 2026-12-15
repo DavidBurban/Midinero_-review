@@ -1,0 +1,161 @@
+# Historial de Mi Dinero
+
+## Review 1.7.5 · código 31
+
+### Añadido
+- Selector de experiencia al iniciar y en Ajustes, con opción para recordar. Ambas apariencias abren las mismas cuentas y movimientos.
+- Experiencia azul con cristal zafiro, halos, barra flotante, chips, gestos sobre movimientos, animación de cifras y anillo interactivo en Reportes.
+- Confirmación de varios movimientos en un guardado atómico y alcancías con objetivos, fechas y sugerencias de ahorro.
+- Migración SQLite 11 aditiva y workflow de compilación, pruebas, firma y publicación.
+- Fuente HTTPS por defecto y comprobación al abrir con intervalo de seis horas.
+
+### Modificado / Mejorado
+- La experiencia verde conserva la navegación familiar. El registro interpreta texto en ambas experiencias y reaprovecha cuentas y categorías de confirmaciones anteriores.
+- El canal público se diseña como un repositorio de distribución separado del código privado.
+
+### Eliminado / Reemplazado
+- La URL de ejemplo de Review se reemplazó por el nombre reservado para el canal público.
+
+## Review 1.7.0 · código 30
+
+### Añadido
+- Registro rápido en lenguaje natural, consultas locales, disponible diario, dictado según Android y OCR en español para imágenes o la primera página de un PDF.
+- Análisis externo opcional de comprobantes con clave personal protegida por Android Keystore.
+
+### Modificado / Mejorado
+- El asistente reutiliza cuentas, alias y categorías previas. Continúa usando SQLite 10.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.
+
+## Review 1.6.3
+
+### Añadido
+- Directorio SFC, perfil de mayor de edad, reglas por entidad y conversión de la naturaleza de cuentas con vigencia.
+
+### Modificado / Mejorado
+- Estimación de 65 o 350 UVT y alerta de 85 % en cuentas ordinarias. SQLite 10.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.
+
+## Review 1.6.2
+
+### Añadido
+- Naturaleza de cuentas, topes de bajo monto, cupo mensual y proyección al guardar.
+
+### Modificado / Mejorado
+- Se separaron las estimaciones de 65 y 350 UVT y se añadió SQLite 9.
+
+### Eliminado / Reemplazado
+- Se dejó de aplicar el mismo criterio de exención a productos de bajo monto y ordinarios.
+
+## Review 1.6.1
+
+### Añadido
+- Prioridad, límite de cuenta, conciliación, arqueo, referencias, historial por cuenta, cierre mensual y comparación de comercios.
+
+### Modificado / Mejorado
+- Los ajustes de conciliación afectan el saldo y quedan fuera de presupuestos y GMF. SQLite 8.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.
+
+## Review 1.6.0
+
+### Añadido
+- Favoritas, registro rápido, saldos de apertura, bolsillos y consulta del avance de 350 UVT.
+
+### Modificado / Mejorado
+- Mejores sugerencias de cuenta y totales por moneda. SQLite 7.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.
+
+## Review 1.5.9
+
+### Añadido
+- Consignación desde efectivo y registro separado de comisiones.
+
+### Modificado / Mejorado
+- Las recargas a cuentas propias se reflejan como traslados.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.
+
+## Review 1.5.8
+
+### Añadido
+- Catálogo de entidades, monedas, selector fiscal de cuentas y UVT por año.
+
+### Modificado / Mejorado
+- CSV con moneda e importe original y SQLite 6.
+
+### Eliminado / Reemplazado
+- Los totales de moneda única dieron paso a totales por moneda.
+
+## Review 1.5.7
+
+### Añadido
+- Portada con desglose de ingresos, gastos y categorías, y registro desde el botón central.
+
+### Modificado / Mejorado
+- El registro empieza con monto, tipo y fecha en una pantalla propia.
+
+### Eliminado / Reemplazado
+- Se reorganizaron los accesos de la portada anterior.
+
+## Review 1.5.6
+
+### Añadido
+- Pantalla de Herramientas, distribución de gastos y reporte mensual accesible desde Inicio.
+
+### Modificado / Mejorado
+- El acceso de registro queda visible durante el desplazamiento y el modo discreto oculta el desglose.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.
+
+## Review 1.5.5.2
+
+### Añadido
+- Pantallas de lectura para ajustes, detalles, movimientos y compromisos.
+
+### Modificado / Mejorado
+- Navegación con flecha y Atrás de Android.
+
+### Eliminado / Reemplazado
+- Esas fichas dejaron de mostrarse como ventanas superpuestas.
+
+## Review 1.5.5.1
+
+### Añadido
+- Barra inferior con Inicio, Fondos, Reportes y Ajustes, y transición de opacidad.
+
+### Modificado / Mejorado
+- El selector mensual y los controles de privacidad se acercaron al balance.
+
+### Eliminado / Reemplazado
+- Se reorganizaron los accesos de la portada anterior.
+
+## Review 1.5
+
+### Añadido
+- Alias de avisos, sugerencias y fusión de duplicados, presupuestos y vista previa de restauración.
+
+### Modificado / Mejorado
+- Superficies de cristal adaptadas al tema de Android. SQLite 5 admite el respaldo de SQLite 4.
+
+### Eliminado / Reemplazado
+- La restauración directa dio paso a una vista previa con confirmación.
+
+## Estable 1.4 · código 16
+
+### Añadido
+- Atajos del ícono, calculadora, fechas rápidas, duplicación, registro continuo, avisos compartidos y controles de privacidad visual.
+
+### Modificado / Mejorado
+- La edición Estable se conserva en una instantánea propia con SQLite 4.
+
+### Eliminado / Reemplazado
+- Sin retiros de funciones documentados.

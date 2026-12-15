@@ -10,12 +10,17 @@ import java.nio.charset.StandardCharsets;
 
 final class BaseLocal extends SQLiteOpenHelper {
     private static final String[] MIGRACIONES = {
-        "001_inicial.sql", "002_catalogo.sql", "003_vigencias.sql", "004_android.sql"
+        "001_inicial.sql", "002_catalogo.sql", "003_vigencias.sql", "004_android.sql",
+        "005_v15_presupuestos_reglas.sql", "006_catalogo_monedas_gmf.sql",
+        "007_cuentas_rapidas.sql", "008_gestion_cuentas.sql", "009_naturaleza_cuentas_gmf.sql",
+        "010_entidades_perfil_gmf.sql", "011_alcancias.sql"
     };
+    static final int VERSION = MIGRACIONES.length;
+    static final int APPLICATION_ID = 0x4D4D3038;
     private final Context contexto;
 
     BaseLocal(Context contexto) {
-        super(contexto, "mi-dinero.sqlite", null, MIGRACIONES.length);
+        super(contexto, "mi-dinero.sqlite", null, VERSION);
         this.contexto = contexto;
     }
 
@@ -24,15 +29,22 @@ final class BaseLocal extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        onUpgrade(db, 0, MIGRACIONES.length);
-        db.execSQL("PRAGMA application_id=1296904248");
+        aplicar(contexto, db, 0, VERSION);
+        db.execSQL("PRAGMA application_id=" + APPLICATION_ID);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int anterior, int nueva) {
-        for (int i = anterior; i < nueva; i++) aplicar(db, MIGRACIONES[i]);
+        aplicar(contexto, db, anterior, nueva);
     }
 
-    private void aplicar(SQLiteDatabase db, String archivo) {
+    static void aplicar(Context contexto, SQLiteDatabase db, int anterior, int nueva) {
+        if (anterior < 0 || anterior > nueva || nueva > VERSION) {
+            throw new IllegalArgumentException("Versión SQLite incompatible");
+        }
+        for (int i = anterior; i < nueva; i++) ejecutar(contexto, db, MIGRACIONES[i]);
+    }
+
+    private static void ejecutar(Context contexto, SQLiteDatabase db, String archivo) {
         try (BufferedReader lector = new BufferedReader(new InputStreamReader(
                 contexto.getAssets().open(archivo), StandardCharsets.UTF_8))) {
             StringBuilder sentencia = new StringBuilder();

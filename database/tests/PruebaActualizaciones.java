@@ -9,16 +9,21 @@ public final class PruebaActualizaciones {
         String review = Files.readString(Path.of("distribucion/review.json"));
         String paqueteEstable = "co.registro.movimientos";
         String paqueteReview = "co.registro.movimientos.prueba";
-        if (Actualizaciones.leer(estable, "estable", paqueteEstable, 13).codigo != 14) throw new AssertionError();
-        Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 15);
-        if (preview.codigo != 16 || !"1.4 Preview".equals(preview.nombre)) throw new AssertionError();
-        if (Actualizaciones.leer(review, "review", paqueteReview, 16) != null) throw new AssertionError();
-        if (Actualizaciones.leer(estable, "estable", paqueteEstable, 15) != null) throw new AssertionError();
+        Actualizaciones.Version promocion = Actualizaciones.leer(estable, "estable", paqueteEstable, 14);
+        if (promocion.codigo != 16 || !"1.4".equals(promocion.nombre)) throw new AssertionError();
+        Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 26);
+        if (preview.codigo != 31 || !"1.7.5".equals(preview.nombre)) throw new AssertionError();
+        Actualizaciones.Version desdeCompilacionInterna =
+            Actualizaciones.leer(review, "review", paqueteReview, 19);
+        if (desdeCompilacionInterna == null || desdeCompilacionInterna.codigo != preview.codigo)
+            throw new AssertionError();
+        if (Actualizaciones.leer(review, "review", paqueteReview, 31) != null) throw new AssertionError();
+        if (Actualizaciones.leer(estable, "estable", paqueteEstable, 16) != null) throw new AssertionError();
         rechazar(estable, "review", paqueteReview);
         rechazar(review, "estable", paqueteEstable);
         rechazar(review, "review", paqueteEstable);
         rechazar(review.replace("https:", "http:"), "review", paqueteReview);
-        System.out.println("8 casos de actualizaciones correctos");
+        System.out.println("9 casos de actualizaciones correctos");
     }
 
     private static void rechazar(String json, String canal, String paquete) throws Exception {

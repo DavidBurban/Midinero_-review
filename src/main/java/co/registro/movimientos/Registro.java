@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.os.Handler;
 import android.os.Looper;
 import co.registro.movimientos.fiscal.CalculadoraGmf;
+import co.registro.movimientos.fiscal.NaturalezaCuenta;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -29,10 +30,18 @@ final class Registro {
     static final class Opcion {
         final String id;
         final String nombre;
+        final String moneda;
+        final boolean efectivo;
 
         Opcion(String id, String nombre) {
+            this(id, nombre, CatalogoLocal.COP, false);
+        }
+
+        Opcion(String id, String nombre, String moneda, boolean efectivo) {
             this.id = id;
             this.nombre = nombre;
+            this.moneda = moneda;
+            this.efectivo = efectivo;
         }
 
         @Override public String toString() {
@@ -43,10 +52,12 @@ final class Registro {
     static final class Simulacion {
         final ContentValues snapshot;
         final CalculadoraGmf.Resultado resultado;
+        final int porcentajeAlerta;
 
-        Simulacion(ContentValues snapshot, CalculadoraGmf.Resultado resultado) {
+        Simulacion(ContentValues snapshot, CalculadoraGmf.Resultado resultado, int porcentajeAlerta) {
             this.snapshot = snapshot;
             this.resultado = resultado;
+            this.porcentajeAlerta = porcentajeAlerta;
         }
     }
 
@@ -131,7 +142,7 @@ final class Registro {
         db.execSQL("INSERT OR IGNORE INTO tipos_cuenta (id, banco_id, nombre, activo) "
             + "VALUES ('efectivo_general', 'efectivo', 'Billetera física', 1)");
         db.execSQL("INSERT OR IGNORE INTO cuentas (id, tipo_id, nombre, activa) "
-            + "VALUES ('catalogo_efectivo_general', 'efectivo_general', 'Principal', 1)");
+            + "VALUES ('catalogo_efectivo_general', 'efectivo_general', 'Principal', 0)");
     }
 
     private static void importarAnterior(Context contexto, SQLiteDatabase db) {
@@ -200,16 +211,7 @@ final class Registro {
     }
 
     static synchronized ArrayList<Opcion> cuentas(Context contexto) {
-        return opciones(contexto, "SELECT c.id,b.nombre || ' · ' || t.nombre || "
-            + "CASE WHEN c.nombre='Principal' THEN '' ELSE ' · ' || c.nombre END "
-            + "FROM cuentas c JOIN tipos_cuenta t ON c.tipo_id=t.id JOIN bancos b ON t.banco_id=b.id "
-            + "WHERE c.activa=1 AND t.activo=1 AND b.activo=1 ORDER BY b.nombre,t.nombre,c.nombre");
-    }
-
-    static synchronized ArrayList<Opcion> tiposCuenta(Context contexto) {
-        return opciones(contexto, "SELECT t.id, b.nombre || ' · ' || t.nombre "
-            + "FROM tipos_cuenta t JOIN bancos b ON t.banco_id=b.id "
-            + "WHERE t.activo=1 AND b.activo=1 ORDER BY b.nombre, t.nombre");
+        return CuentasLocales.opciones(contexto);
     }
 
     static synchronized ArrayList<Opcion> categorias(Context contexto) {
@@ -235,22 +237,14 @@ final class Registro {
         avisar();
     }
 
-    static synchronized void crearCuenta(Context contexto, String tipoId, String nombre) {
-        String limpio = nombre.trim();
-        if (tipoId == null || limpio.isEmpty()) return;
-        ContentValues valores = new ContentValues();
-        valores.put("id", "cta_" + UUID.randomUUID().toString().substring(0, 8));
-        valores.put("tipo_id", tipoId);
-        valores.put("nombre", limpio);
-        valores.put("activa", 1);
-        db(contexto).insertOrThrow("cuentas", null, valores);
-        avisar();
-    }
-
-    private static ArrayList<Opcion> opciones(Context contexto, String sql) {
+    static synchronized ArrayList<Opcion> opciones(Context contexto, String sql, String... argumentos) {
         ArrayList<Opcion> opciones = new ArrayList<>();
-        try (Cursor cursor = db(contexto).rawQuery(sql, null)) {
-            while (cursor.moveToNext()) opciones.add(new Opcion(cursor.getString(0), cursor.getString(1)));
+        try (Cursor cursor = db(contexto).rawQuery(sql, argumentos)) {
+            while (cursor.moveToNext()) {
+                String moneda = cursor.getColumnCount() > 2 ? cursor.getString(2) : CatalogoLocal.COP;
+                boolean efectivo = cursor.getColumnCount() > 3 && cursor.getInt(3) == 1;
+                opciones.add(new Opcion(cursor.getString(0), cursor.getString(1), moneda, efectivo));
+            }
         }
         return opciones;
     }
@@ -329,16 +323,181 @@ final class Registro {
         avisar();
     }
 
-    static synchronized ResumenMensual resumenMensual(Context contexto, YearMonth mes) {
+    static final class Presupuesto {
+        final String categoriaId;
+        final String categoria;
+        final long limite;
+        final long gastado;
+
+        Presupuesto(String categoriaId, String categoria, long limite, long gastado) {
+            this.categoriaId = categoriaId;
+            this.categoria = categoria;
+            this.limite = limite;
+            this.gastado = gastado;
+        }
+    }
+
+    static synchronized ArrayList<Presupuesto> presupuestos(Context contexto, YearMonth mes) {
+        String sql = "SELECT c.id,c.nombre,p.limite_cent,COALESCE(SUM(m.monto_cent),0) "
+            + "FROM presupuestos p JOIN categorias c ON c.id=p.categoria_id "
+            + "LEFT JOIN movimientos m ON m.categoria_id=p.categoria_id "
+            + "AND m.fecha>=? AND m.fecha<? AND m.tipo='gasto' AND m.estado='completo' "
+            + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id=m.id AND mm.moneda<>'COP') "
+            + "AND m.eliminado_ms IS NULL AND COALESCE(m.canal_legacy,'')<>'Conciliación' WHERE p.mes=? "
+            + "GROUP BY c.id,c.nombre,p.limite_cent ORDER BY c.nombre";
+        ArrayList<Presupuesto> lista = new ArrayList<>();
+        try (Cursor c = db(contexto).rawQuery(sql,
+                new String[]{mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString(), mes.toString()})) {
+            while (c.moveToNext()) lista.add(new Presupuesto(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3)));
+        }
+        return lista;
+    }
+
+    static synchronized void guardarPresupuesto(Context contexto, String categoria, YearMonth mes, long limite) {
+        ContentValues datos = new ContentValues();
+        datos.put("categoria_id", categoria);
+        datos.put("mes", mes.toString());
+        datos.put("limite_cent", limite);
+        db(contexto).replaceOrThrow("presupuestos", null, datos);
+        avisar();
+    }
+
+    static synchronized void quitarPresupuesto(Context contexto, String categoria, YearMonth mes) {
+        db(contexto).delete("presupuestos", "categoria_id=? AND mes=?", new String[]{categoria, mes.toString()});
+        avisar();
+    }
+
+    static final class Alias {
+        final String id;
+        final String palabra;
+        final String categoria;
+        final String cuenta;
+
+        Alias(String id, String palabra, String categoria, String cuenta) {
+            this.id = id;
+            this.palabra = palabra;
+            this.categoria = categoria;
+            this.cuenta = cuenta;
+        }
+    }
+
+    static synchronized ArrayList<Alias> alias(Context contexto) {
+        ArrayList<Alias> lista = new ArrayList<>();
+        try (Cursor c = db(contexto).rawQuery(
+                "SELECT id,palabra,categoria_id,cuenta_id FROM alias_avisos ORDER BY palabra", null)) {
+            while (c.moveToNext()) lista.add(new Alias(c.getString(0), c.getString(1), c.getString(2), c.getString(3)));
+        }
+        return lista;
+    }
+
+    static synchronized void guardarAlias(Context contexto, Alias alias) {
+        String palabra = Movimiento.normalizarAlias(alias.palabra);
+        if (palabra.length() < 2 || palabra.length() > 80 || (alias.categoria == null && alias.cuenta == null)) {
+            throw new IllegalArgumentException("Escribe entre 2 y 80 caracteres y elige una sugerencia.");
+        }
+        ContentValues datos = new ContentValues();
+        datos.put("id", alias.id == null ? UUID.randomUUID().toString() : alias.id);
+        datos.put("palabra", palabra);
+        datos.put("categoria_id", alias.categoria);
+        datos.put("cuenta_id", alias.cuenta);
+        SQLiteDatabase db = db(contexto);
+        if (alias.id == null) db.insertOrThrow("alias_avisos", null, datos);
+        else db.update("alias_avisos", datos, "id=?", new String[]{alias.id});
+        avisar();
+    }
+
+    static synchronized void quitarAlias(Context contexto, String id) {
+        db(contexto).delete("alias_avisos", "id=?", new String[]{id});
+    }
+
+    private static void aplicarAlias(SQLiteDatabase db, String texto, boolean ingreso, ContentValues valores) {
+        if (texto == null || texto.isEmpty()) return;
+        String normal = Movimiento.normalizarAlias(texto);
+        String sql = "SELECT a.palabra,a.categoria_id,c.id FROM alias_avisos a "
+            + "LEFT JOIN cuentas c ON c.id=a.cuenta_id AND c.activa=1 "
+            + "AND NOT EXISTS (SELECT 1 FROM monedas_cuentas mc WHERE mc.cuenta_id=c.id AND mc.moneda<>'COP') "
+            + "ORDER BY length(a.palabra) DESC,a.palabra";
+        try (Cursor c = db.rawQuery(sql, null)) {
+            while (c.moveToNext()) {
+                if (!Movimiento.coincideAlias(normal, c.getString(0))) continue;
+                String cuenta = c.getString(2);
+                String categoria = c.getString(1);
+                if (categoria == null && cuenta == null) continue;
+                if (categoria != null) valores.put("categoria_id", categoria);
+                if (cuenta != null) valores.put(ingreso ? "cuenta_destino_id" : "cuenta_origen_id", cuenta);
+                return;
+            }
+        }
+    }
+
+    static synchronized ArrayList<JSONObject> duplicados(Context contexto, String id) {
+        ArrayList<JSONObject> lista = new ArrayList<>();
+        String sql = "SELECT b.id FROM movimientos a JOIN movimientos b ON b.fecha=a.fecha AND b.tipo=a.tipo "
+            + "WHERE a.id=? AND b.id<>a.id AND a.eliminado_ms IS NULL AND b.eliminado_ms IS NULL "
+            + "AND a.tipo IN ('ingreso','gasto') AND a.transferencia_id IS NULL AND b.transferencia_id IS NULL "
+            + "AND a.banco_legacy<>'' AND a.banco_legacy=b.banco_legacy "
+            + "AND a.canal_legacy<>b.canal_legacy "
+            + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id IN (a.id,b.id) AND mm.moneda<>'COP') "
+            + "AND ABS(a.registrado_ms-b.registrado_ms)<=1200000 "
+            + "AND ABS(a.monto_cent-b.monto_cent)<=MIN(50000,MIN(a.monto_cent,b.monto_cent)/100) "
+            + "AND EXISTS (SELECT 1 FROM claves_aviso_android k WHERE k.movimiento_id=a.id) "
+            + "AND EXISTS (SELECT 1 FROM claves_aviso_android k WHERE k.movimiento_id=b.id) "
+            + "AND NOT EXISTS (SELECT 1 FROM duplicados_descartados d "
+            + "WHERE d.primero_id=MIN(a.id,b.id) AND d.segundo_id=MAX(a.id,b.id)) "
+            + "ORDER BY ABS(a.monto_cent-b.monto_cent),ABS(a.registrado_ms-b.registrado_ms),b.id LIMIT 8";
+        ArrayList<String> ids = new ArrayList<>();
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{id})) {
+            while (c.moveToNext()) ids.add(c.getString(0));
+        }
+        for (String candidato : ids) {
+            JSONObject item = detalle(contexto, candidato);
+            if (item != null) lista.add(item);
+        }
+        return lista;
+    }
+
+    static synchronized void descartarDuplicado(Context contexto, String uno, String otro) {
+        ContentValues datos = new ContentValues();
+        boolean orden = uno.compareTo(otro) < 0;
+        datos.put("primero_id", orden ? uno : otro);
+        datos.put("segundo_id", orden ? otro : uno);
+        db(contexto).insertWithOnConflict("duplicados_descartados", null, datos, SQLiteDatabase.CONFLICT_IGNORE);
+        avisar();
+    }
+
+    static synchronized void fusionar(Context contexto, String mantener, String unir) {
+        SQLiteDatabase db = db(contexto);
+        db.beginTransaction();
+        try {
+            boolean candidato = duplicados(contexto, mantener).stream().anyMatch(d -> unir.equals(d.optString("id")))
+                || duplicados(contexto, unir).stream().anyMatch(d -> mantener.equals(d.optString("id")));
+            if (!candidato) throw new IllegalStateException("La sugerencia ya no está disponible.");
+            ContentValues registro = new ContentValues();
+            registro.put("eliminado_ms", System.currentTimeMillis());
+            registro.put("fusionado_en_id", mantener);
+            if (db.update("movimientos", registro, "id=? AND eliminado_ms IS NULL", new String[]{unir}) != 1) {
+                throw new IllegalStateException("El aviso ya no está activo.");
+            }
+            ContentValues clave = new ContentValues();
+            clave.put("movimiento_id", mantener);
+            db.update("claves_aviso_android", clave, "movimiento_id=?", new String[]{unir});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar();
+    }
+
+    static synchronized ResumenMensual resumenMensual(Context contexto, YearMonth mes, String moneda) {
         String desde = mes.atDay(1).toString();
         String hasta = mes.plusMonths(1).atDay(1).toString();
         String sql = "SELECT "
             + "COALESCE(SUM(CASE WHEN tipo='ingreso' AND estado='completo' THEN monto_cent ELSE 0 END), 0), "
             + "COALESCE(SUM(CASE WHEN tipo='gasto' AND estado='completo' THEN monto_cent ELSE 0 END), 0), "
             + "COUNT(CASE WHEN estado<>'completo' THEN 1 END) "
-            + "FROM movimientos "
-            + "WHERE eliminado_ms IS NULL AND fecha>=? AND fecha<?";
-        try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde, hasta})) {
+            + "FROM movimientos m LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id "
+            + "WHERE eliminado_ms IS NULL AND fecha>=? AND fecha<? AND COALESCE(mm.moneda,'COP')=? AND COALESCE(m.canal_legacy,'')<>'Conciliación'";
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde, hasta, moneda})) {
             if (c.moveToFirst()) {
                 return new ResumenMensual(c.getLong(0), c.getLong(1), c.getInt(2));
             }
@@ -346,7 +505,7 @@ final class Registro {
         return new ResumenMensual(0L, 0L, 0);
     }
 
-    static synchronized ArrayList<GastoCategoria> gastosPorCategoria(Context contexto, YearMonth mes) {
+    static synchronized ArrayList<GastoCategoria> gastosPorCategoria(Context contexto, YearMonth mes, String moneda) {
         String desde = mes.atDay(1).toString();
         String hasta = mes.plusMonths(1).atDay(1).toString();
         String sql = "SELECT COALESCE(cat.nombre, 'Sin categoría') AS nombre, "
@@ -354,17 +513,37 @@ final class Registro {
             + "COUNT(*) AS cantidad "
             + "FROM movimientos m "
             + "LEFT JOIN categorias cat ON cat.id = m.categoria_id "
+            + "LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id "
             + "WHERE m.eliminado_ms IS NULL AND m.tipo = 'gasto' AND m.estado = 'completo' "
-            + "AND m.fecha >= ? AND m.fecha < ? "
+            + "AND m.fecha >= ? AND m.fecha < ? AND COALESCE(m.canal_legacy,'')<>'Conciliación' "
+            + "AND COALESCE(mm.moneda,'COP')=? "
             + "GROUP BY COALESCE(cat.id, ''), COALESCE(cat.nombre, 'Sin categoría') "
             + "ORDER BY total_cent DESC, nombre ASC";
         ArrayList<GastoCategoria> lista = new ArrayList<>();
-        try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde, hasta})) {
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde, hasta, moneda})) {
             while (c.moveToNext()) {
                 lista.add(new GastoCategoria(c.getString(0), c.getLong(1), c.getInt(2)));
             }
         }
         return lista;
+    }
+
+    static synchronized java.util.Map<String, long[]> gastosComercios(Context contexto, YearMonth mes, String moneda) {
+        String inicio = mes.atDay(1).toString();
+        String sql = "SELECT d.comercio,"
+            + "SUM(CASE WHEN m.fecha>=? THEN m.monto_cent ELSE 0 END),"
+            + "SUM(CASE WHEN m.fecha<? THEN m.monto_cent ELSE 0 END) FROM movimientos m "
+            + "JOIN datos_operacion d ON d.movimiento_id=m.id "
+            + "LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id "
+            + "WHERE m.fecha>=? AND m.fecha<? AND m.eliminado_ms IS NULL AND m.estado='completo' "
+            + "AND m.tipo='gasto' AND d.comercio<>'' AND m.transferencia_id IS NULL "
+            + "AND COALESCE(mm.moneda,'COP')=? GROUP BY d.comercio ORDER BY 2 DESC,3 DESC,d.comercio";
+        java.util.Map<String, long[]> totales = new java.util.LinkedHashMap<>();
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{inicio, inicio, mes.minusMonths(1).atDay(1).toString(),
+                mes.plusMonths(1).atDay(1).toString(), moneda})) {
+            while (c.moveToNext()) totales.put(c.getString(0), new long[]{c.getLong(1), c.getLong(2)});
+        }
+        return totales;
     }
 
     static synchronized JSONArray lista(Context contexto) {
@@ -380,19 +559,128 @@ final class Registro {
             new String[]{mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString()});
     }
 
+    static synchronized JSONArray listaMes(Context contexto, YearMonth mes, String moneda) {
+        return consultar(contexto, " AND m.fecha>=? AND m.fecha<? AND COALESCE(mm.moneda,'COP')=?",
+            new String[]{mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString(), moneda});
+    }
+
+    static synchronized JSONArray listaCuenta(Context contexto, String cuenta, YearMonth mes) {
+        return consultar(contexto, " AND ((m.cuenta_origen_id=? AND m.tipo<>'ingreso') OR (m.cuenta_destino_id=? AND m.tipo<>'gasto')) AND m.fecha>=? AND m.fecha<?",
+            new String[]{cuenta, cuenta, mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString()});
+    }
+
+    static synchronized boolean mesCerrado(Context contexto, YearMonth mes) {
+        return existe(db(contexto), "meses_cerrados", "mes", mes.toString());
+    }
+
+    static synchronized void cambiarCierre(Context contexto, YearMonth mes, boolean cerrar) {
+        SQLiteDatabase db = db(contexto);
+        String clave = mes.toString();
+        db.beginTransaction();
+        try {
+            if (!cerrar) {
+                db.delete("meses_cerrados", "mes=?", new String[]{clave});
+            } else {
+                if (!mes.isBefore(YearMonth.now(BOGOTA)))
+                    throw new IllegalArgumentException("Puedes cerrar un mes cuando haya terminado.");
+                try (Cursor c = db.rawQuery("SELECT 1 FROM movimientos WHERE fecha>=? AND fecha<? "
+                        + "AND estado<>'completo' AND eliminado_ms IS NULL LIMIT 1",
+                        new String[]{mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString()})) {
+                    if (c.moveToFirst()) throw new IllegalArgumentException("Confirma o descarta los pendientes de ese mes antes de cerrarlo.");
+                }
+                ContentValues valores = new ContentValues();
+                valores.put("mes", clave);
+                valores.put("cerrado_ms", System.currentTimeMillis());
+                db.insertWithOnConflict("meses_cerrados", null, valores, SQLiteDatabase.CONFLICT_IGNORE);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar();
+    }
+
+    static synchronized String conciliar(Context contexto, String cuenta, LocalDate fecha,
+                                          long saldoVisto, long real, String motivo) {
+        SQLiteDatabase db = db(contexto);
+        String id = UUID.randomUUID().toString();
+        db.beginTransaction();
+        try {
+            if (!CuentasLocales.esActiva(db, cuenta)) throw new IllegalArgumentException("Activa la cuenta para conciliar.");
+            CuentasLocales.Saldo saldo = CuentasLocales.buscarSaldo(CuentasLocales.saldos(contexto, fecha), cuenta);
+            if (saldo == null || saldo.total != saldoVisto) {
+                throw new IllegalArgumentException("El saldo registrado cambió. Vuelve a abrir la conciliación.");
+            }
+            long diferencia = Math.subtractExact(real, saldo.total);
+            if (diferencia == 0) return null;
+            long monto = Math.abs(diferencia);
+            if (monto > 99_999_999_999_999L) throw new IllegalArgumentException("La diferencia supera el tamaño de un ajuste.");
+            ContentValues valores = movimiento(id, diferencia > 0 ? "ingreso" : "gasto", fecha,
+                System.currentTimeMillis(), monto, "completo");
+            valores.put(diferencia > 0 ? "cuenta_destino_id" : "cuenta_origen_id", cuenta);
+            valores.put("canal_legacy", "Conciliación");
+            valores.put("motivo", motivo.isEmpty() ? "Ajuste de saldo" : motivo);
+            db.insertOrThrow("movimientos", null, valores);
+            CatalogoLocal.guardarMonedaMovimiento(db, id, saldo.moneda);
+            ContentValues datos = new ContentValues();
+            datos.put("movimiento_id", id);
+            datos.put("saldo_real_cent", real);
+            db.insertOrThrow("datos_operacion", null, datos);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar();
+        return id;
+    }
+
+    private static void guardarReferencia(SQLiteDatabase db, String id, String referencia) {
+        if (referencia == null) return;
+        String limpia = referencia.trim();
+        if (limpia.length() > 120) throw new IllegalArgumentException("La referencia admite hasta 120 caracteres.");
+        if (limpia.isEmpty()) {
+            ContentValues datos = new ContentValues();
+            datos.put("referencia", "");
+            db.update("datos_operacion", datos, "movimiento_id=?", new String[]{id});
+        } else {
+            ContentValues datos = new ContentValues();
+            datos.put("referencia", limpia);
+            if (db.update("datos_operacion", datos, "movimiento_id=?", new String[]{id}) == 0) {
+                datos.put("movimiento_id", id);
+                db.insertOrThrow("datos_operacion", null, datos);
+            }
+        }
+    }
+
+    private static void guardarComercio(SQLiteDatabase db, String id, String comercio) {
+        if (comercio.isEmpty()) return;
+        ContentValues datos = new ContentValues();
+        datos.put("comercio", comercio);
+        if (db.update("datos_operacion", datos, "movimiento_id=?", new String[]{id}) == 0) {
+            datos.put("movimiento_id", id);
+            db.insertOrThrow("datos_operacion", null, datos);
+        }
+    }
+
     private static JSONArray consultar(Context contexto, String filtro, String[] argumentos) {
         JSONArray registros = new JSONArray();
         String sql = "SELECT m.id,m.tipo,m.fecha,m.registrado_ms,m.monto_cent,m.motivo,m.estado,"
             + "m.banco_legacy,m.emisor_legacy,m.banco_origen_legacy,m.medio_legacy,m.canal_legacy,"
-            + "bo.nombre,bd.nombre,bo.nombre || ' · ' || tor.nombre,bd.nombre || ' · ' || tde.nombre,"
+            + "bo.nombre,bd.nombre,bo.nombre || ' · ' || tor.nombre || CASE WHEN co.nombre='Principal' THEN '' ELSE ' · ' || co.nombre END,"
+            + "bd.nombre || ' · ' || tde.nombre || CASE WHEN cd.nombre='Principal' THEN '' ELSE ' · ' || cd.nombre END,"
             + "cat.nombre,s.estado,s.impuesto_cent,s.tope_cent,s.uvt_cent,"
             + "m.cuenta_origen_id,m.cuenta_destino_id,m.categoria_id,(SELECT SUM(com.monto_cent) FROM movimientos com WHERE com.transferencia_id=m.id AND com.eliminado_ms IS NULL),m.transferencia_id "
+            + ",COALESCE(mm.moneda,'COP'),"
+            + "CASE WHEN m.tipo='transferencia' AND bo.id='efectivo' AND bd.id<>'efectivo' THEN 1 ELSE 0 END,d.referencia,d.saldo_real_cent,"
+            + "CASE WHEN m.tipo='transferencia' AND bo.id<>'efectivo' AND bd.id='efectivo' THEN 1 ELSE 0 END,d.comercio "
             + "FROM movimientos m LEFT JOIN cuentas co ON co.id=m.cuenta_origen_id "
             + "LEFT JOIN tipos_cuenta tor ON tor.id=co.tipo_id LEFT JOIN bancos bo ON bo.id=tor.banco_id "
             + "LEFT JOIN cuentas cd ON cd.id=m.cuenta_destino_id "
             + "LEFT JOIN tipos_cuenta tde ON tde.id=cd.tipo_id LEFT JOIN bancos bd ON bd.id=tde.banco_id "
             + "LEFT JOIN categorias cat ON cat.id=m.categoria_id "
             + "LEFT JOIN snapshots_gmf s ON s.movimiento_id=m.id "
+            + "LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id "
+            + "LEFT JOIN datos_operacion d ON d.movimiento_id=m.id "
             + "WHERE m.eliminado_ms IS NULL "
             + filtro + " ORDER BY m.fecha DESC,m.registrado_ms DESC,m.id";
         try (Cursor c = db(contexto).rawQuery(sql, argumentos)) {
@@ -417,7 +705,11 @@ final class Registro {
                     .put("cuentaDestinoId", cadena(c, 22))
                     .put("categoriaId", cadena(c, 23))
                     .put("comisionCent", c.isNull(24) ? JSONObject.NULL : c.getLong(24))
-                    .put("transferenciaId", cadena(c, 25)));
+                    .put("transferenciaId", cadena(c, 25)).put("moneda", c.getString(26))
+                    .put("consignacion", c.getInt(27) == 1)
+                    .put("referencia", cadena(c, 28))
+                    .put("saldoConciliado", c.isNull(29) ? JSONObject.NULL : c.getLong(29))
+                    .put("retiro", c.getInt(30) == 1).put("comercio", cadena(c, 31)));
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);
@@ -429,12 +721,14 @@ final class Registro {
         return c.isNull(columna) ? "" : c.getString(columna);
     }
 
-    static synchronized String guardar(Context contexto, Movimiento movimiento, String canal, String clave, long fecha) {
+    static synchronized String guardar(Context contexto, Movimiento movimiento, String canal, String clave,
+                                        long fecha, String textoAviso) {
         SQLiteDatabase db = db(contexto);
         String id = UUID.randomUUID().toString();
         db.beginTransaction();
         try {
             if (!clave.isEmpty() && existe(db, "claves_aviso_android", "clave", clave)) return null;
+            if (mesCerrado(contexto, YearMonth.from(fechaCivil(fecha)))) return null;
             ContentValues valores = movimiento(id, movimiento.ingreso ? "ingreso" : "gasto",
                 fechaCivil(fecha), fecha, centavos(movimiento.monto), "parcial");
             valores.put("banco_legacy", movimiento.banco);
@@ -442,7 +736,20 @@ final class Registro {
             valores.put("banco_origen_legacy", movimiento.bancoOrigen);
             valores.put("medio_legacy", movimiento.medio);
             valores.put("canal_legacy", canal);
+            String comercio = textoAviso == null ? "" : Movimiento.comercio(textoAviso);
+            if (!movimiento.ingreso) {
+                String normal = textoAviso == null ? "" : Movimiento.normalizarAlias(textoAviso);
+                if (Movimiento.coincideAlias(normal, "cuota de manejo")
+                        || Movimiento.coincideAlias(normal, "comision por retiro")
+                        || Movimiento.coincideAlias(normal, "comision bancaria")) {
+                    valores.put("categoria_id", "comisiones_banco");
+                } else if (!comercio.isEmpty() && !Movimiento.plataforma(comercio)) {
+                    valores.put("categoria_id", "mercado");
+                }
+            }
+            aplicarAlias(db, textoAviso, movimiento.ingreso, valores);
             db.insertOrThrow("movimientos", null, valores);
+            guardarComercio(db, id, comercio);
             registrarClave(db, id, clave);
             db.setTransactionSuccessful();
         } finally {
@@ -466,26 +773,13 @@ final class Registro {
 
     static synchronized String guardarManual(Context contexto, String tipo, LocalDate fecha, long montoCent,
                                 String origen, String destino, String categoria, String motivo,
-                                String estado, Long acumuladoCent, long comisionCent) {
+                                String estado, Long acumuladoCent, long comisionCent, String medio, String referencia) {
         SQLiteDatabase db = db(contexto);
-        String id = UUID.randomUUID().toString();
-        long ahora = System.currentTimeMillis();
+        String id;
         db.beginTransaction();
         try {
-            ContentValues valores = movimiento(id, tipo, fecha, ahora, montoCent, estado);
-            valores.put("cuenta_origen_id", origen);
-            valores.put("cuenta_destino_id", destino);
-            valores.put("categoria_id", categoria);
-            valores.put("motivo", motivo);
-            valores.put("canal_legacy", "Manual");
-            db.insertOrThrow("movimientos", null, valores);
-
-            if ("transferencia".equals(tipo) && comisionCent > 0) {
-                insertarComision(db, id, fecha, ahora, comisionCent, origen, categoria, motivo, estado);
-            }
-            if ("completo".equals(estado)) {
-                registrarSnapshotSiAplica(db, id, tipo, fecha, montoCent, origen, acumuladoCent);
-            }
+            id = insertarManual(db, tipo, fecha, montoCent, origen, destino, categoria, motivo,
+                estado, acumuladoCent, comisionCent, medio, referencia);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -494,13 +788,86 @@ final class Registro {
         return id;
     }
 
+    private static String insertarManual(SQLiteDatabase db, String tipo, LocalDate fecha, long montoCent,
+                                String origen, String destino, String categoria, String motivo,
+                                String estado, Long acumuladoCent, long comisionCent, String medio, String referencia) {
+        String id = UUID.randomUUID().toString();
+        long ahora = System.currentTimeMillis();
+        String moneda = monedaManual(db, origen, destino);
+        ContentValues valores = movimiento(id, tipo, fecha, ahora, montoCent, estado);
+        valores.put("cuenta_origen_id", origen);
+        valores.put("cuenta_destino_id", destino);
+        valores.put("categoria_id", categoria);
+        valores.put("motivo", motivo);
+        valores.put("canal_legacy", "Manual");
+        valores.put("medio_legacy", medio);
+        db.insertOrThrow("movimientos", null, valores);
+        CatalogoLocal.guardarMonedaMovimiento(db, id, moneda);
+        guardarReferencia(db, id, referencia);
+        guardarComercio(db, id, Movimiento.comercio(motivo));
+
+        if ("transferencia".equals(tipo) && comisionCent > 0) {
+            insertarComision(db, id, fecha, ahora, comisionCent, origen, motivo, estado, moneda);
+        }
+        if ("completo".equals(estado) && CatalogoLocal.COP.equals(moneda)) {
+            registrarSnapshotSiAplica(db, id, tipo, fecha, montoCent, origen, acumuladoCent);
+        }
+        return id;
+    }
+
+    static final class EntradaLote {
+        final AsistenteMonai.Interpretacion lectura;
+        final String origen;
+        final String destino;
+        final String categoria;
+        final String motivo;
+
+        EntradaLote(AsistenteMonai.Interpretacion lectura, String origen, String destino, String categoria, String motivo) {
+            this.lectura = lectura;
+            this.origen = origen;
+            this.destino = destino;
+            this.categoria = categoria;
+            this.motivo = motivo;
+        }
+    }
+
+    static synchronized void guardarLote(Context contexto, java.util.List<EntradaLote> entradas) {
+        SQLiteDatabase db = db(contexto);
+        db.beginTransaction();
+        try {
+            for (EntradaLote entrada : entradas) {
+                AsistenteMonai.Interpretacion lectura = entrada.lectura;
+                if ((lectura.tipo != AsistenteMonai.Tipo.INGRESO && entrada.origen == null)
+                        || (lectura.tipo != AsistenteMonai.Tipo.GASTO && entrada.destino == null)
+                        || (entrada.origen != null && entrada.origen.equals(entrada.destino))) {
+                    throw new IllegalArgumentException("Cuenta faltante o traslado inválido");
+                }
+                insertarManual(db, lectura.tipo.id, lectura.fecha, lectura.montoCent, entrada.origen,
+                    entrada.destino, entrada.categoria, entrada.motivo, "completo", null, 0, "", "");
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar();
+    }
+
     static synchronized void actualizarManual(Context contexto, String id, String tipo, LocalDate fecha,
                                  long montoCent, String origen, String destino, String categoria,
                                  String motivo, String estado, Long acumuladoCent, long comisionCent) {
+        actualizarManual(contexto, id, tipo, fecha, montoCent, origen, destino, categoria,
+            motivo, estado, acumuladoCent, comisionCent, null, null);
+    }
+
+    static synchronized void actualizarManual(Context contexto, String id, String tipo, LocalDate fecha,
+                                 long montoCent, String origen, String destino, String categoria,
+                                 String motivo, String estado, Long acumuladoCent, long comisionCent,
+                                 String medio, String referencia) {
         SQLiteDatabase db = db(contexto);
         long ahora = System.currentTimeMillis();
         db.beginTransaction();
         try {
+            String moneda = monedaManual(db, origen, destino);
             ContentValues valores = new ContentValues();
             valores.put("tipo", tipo);
             valores.put("fecha", fecha.toString());
@@ -510,10 +877,14 @@ final class Registro {
             valores.put("categoria_id", categoria);
             valores.put("motivo", motivo);
             valores.put("estado", estado);
+            if (medio != null) valores.put("medio_legacy", medio);
             if (db.update("movimientos", valores, "id=? AND eliminado_ms IS NULL",
                     new String[]{id}) != 1) {
                 throw new IllegalStateException("El movimiento ya no está disponible");
             }
+            CatalogoLocal.guardarMonedaMovimiento(db, id, moneda);
+            guardarReferencia(db, id, referencia);
+            guardarComercio(db, id, Movimiento.comercio(motivo));
 
             ContentValues anularComision = new ContentValues();
             anularComision.put("eliminado_ms", ahora);
@@ -521,9 +892,10 @@ final class Registro {
                 "transferencia_id=? AND eliminado_ms IS NULL", new String[]{id});
 
             if ("transferencia".equals(tipo) && comisionCent > 0) {
-                insertarComision(db, id, fecha, ahora, comisionCent, origen, categoria, motivo, estado);
+                insertarComision(db, id, fecha, ahora, comisionCent, origen, motivo, estado, moneda);
             }
-            if ("completo".equals(estado) && !existe(db, "snapshots_gmf", "movimiento_id", id)) {
+            if ("completo".equals(estado) && CatalogoLocal.COP.equals(moneda)
+                    && !existe(db, "snapshots_gmf", "movimiento_id", id)) {
                 registrarSnapshotSiAplica(db, id, tipo, fecha, montoCent, origen, acumuladoCent);
             }
             db.setTransactionSuccessful();
@@ -533,83 +905,449 @@ final class Registro {
         avisar();
     }
 
+    static synchronized void confirmarPendiente(Context contexto, String id) {
+        SQLiteDatabase db = db(contexto);
+        db.beginTransaction();
+        try {
+            JSONObject item = detalle(contexto, id);
+            if (item == null || !"por_confirmar".equals(item.optString("estado"))
+                    || !"Manual".equals(item.optString("origen")) || !item.optString("transferenciaId").isEmpty()) {
+                throw new IllegalArgumentException("El movimiento ya no está pendiente.");
+            }
+            String tipo = item.optString("tipo");
+            String origen = item.optString("cuentaOrigenId");
+            String destino = item.optString("cuentaDestinoId");
+            if ((!"ingreso".equals(tipo) && origen.isEmpty()) || (!"gasto".equals(tipo) && destino.isEmpty()))
+                throw new IllegalArgumentException("Revisa las cuentas antes de confirmar.");
+            ContentValues confirmado = new ContentValues();
+            confirmado.put("estado", "completo");
+            db.update("movimientos", confirmado, "(id=? OR transferencia_id=?) AND eliminado_ms IS NULL",
+                new String[]{id, id});
+            if (CatalogoLocal.COP.equals(item.optString("moneda"))
+                    && !existe(db, "snapshots_gmf", "movimiento_id", id)) {
+                LocalDate fecha = LocalDate.parse(item.optString("fechaCivil"));
+                registrarSnapshotSiAplica(db, id, tipo, fecha, centavos(new BigDecimal(item.optString("monto"))),
+                    origen.isEmpty() ? null : origen, null);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar();
+    }
+
+    private static String monedaManual(SQLiteDatabase db, String origen, String destino) {
+        return CatalogoLocal.monedaMovimiento(origen, CatalogoLocal.monedaCuenta(db, origen),
+            destino, CatalogoLocal.monedaCuenta(db, destino));
+    }
+
     private static void insertarComision(SQLiteDatabase db, String transferenciaId, LocalDate fecha,
                                          long registradoMs, long comisionCent, String origen,
-                                         String categoria, String motivo, String estado) {
+                                         String motivo, String estado, String moneda) {
         String idComision = UUID.randomUUID().toString();
         ContentValues gastoComision = movimiento(idComision, "gasto", fecha, registradoMs, comisionCent, estado);
         gastoComision.put("cuenta_origen_id", origen);
-        gastoComision.put("categoria_id", categoria);
+        gastoComision.put("categoria_id", "comisiones_banco");
         gastoComision.put("motivo", motivo.isEmpty()
             ? "Comisión por transferencia" : "Comisión · " + motivo);
         gastoComision.put("transferencia_id", transferenciaId);
         gastoComision.put("canal_legacy", "Manual");
         db.insertOrThrow("movimientos", null, gastoComision);
+        CatalogoLocal.guardarMonedaMovimiento(db, idComision, moneda);
     }
 
     private static void registrarSnapshotSiAplica(SQLiteDatabase db, String id, String tipo,
                                                   LocalDate fecha, long montoCent, String origen,
                                                   Long acumuladoCent) {
+        if (origen != null && esCuentaDeEfectivo(db, origen)) return;
         if (!"ingreso".equals(tipo)
                 && !existe(db, "cierres_anuales", "anio", String.valueOf(fecha.getYear()))) {
-            Simulacion simulacion = simular(db, fecha, montoCent, origen, acumuladoCent, false);
+            Simulacion simulacion = simular(db, fecha, montoCent, origen, acumuladoCent, false, id);
             simulacion.snapshot.put("movimiento_id", id);
             db.insertOrThrow("snapshots_gmf", null, simulacion.snapshot);
         }
     }
 
+    private static boolean esCuentaDeEfectivo(SQLiteDatabase db, String id) {
+        try (Cursor c = db.rawQuery("SELECT 1 FROM cuentas c JOIN tipos_cuenta t ON c.tipo_id=t.id "
+                + "WHERE c.id=? AND t.banco_id='efectivo'", new String[]{id})) {
+            return c.moveToFirst();
+        }
+    }
+
+    static synchronized long acumuladoGmfLocal(Context contexto, LocalDate fecha) {
+        return acumuladoGmfLocal(db(contexto), fecha, null);
+    }
+
+    private static long acumuladoGmfLocal(SQLiteDatabase db, LocalDate fecha, String excluir) {
+        // Los débitos ordinarios ya exentos del mes conservan su consumo si se cambia la cuenta marcada.
+        String sql = "SELECT COALESCE(SUM(m.monto_cent),0) FROM movimientos m "
+            + "WHERE m.fecha>=? AND m.fecha<=? AND m.id<>? AND m.tipo IN ('gasto','transferencia') "
+            + "AND m.estado='completo' AND m.eliminado_ms IS NULL AND m.transferencia_id IS NULL "
+            + "AND COALESCE(m.canal_legacy,'')<>'Conciliación' "
+            + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id=m.id AND mm.moneda<>'COP') "
+            + "AND (EXISTS (SELECT 1 FROM snapshots_gmf s WHERE s.movimiento_id=m.id "
+            + "AND s.base='exceso' AND s.tope_cent=s.uvt_cent*350) "
+            + "OR (EXISTS (SELECT 1 FROM gmf_cuentas_350 g WHERE g.cuenta_id=m.cuenta_origen_id "
+            + "AND g.desde<=m.fecha AND (g.hasta IS NULL OR g.hasta>m.fecha)) "
+            + "AND " + PoliticaCuentas.NATURALEZA_EN_FECHA + " IN ('DEPOSITO_ORDINARIO','CUENTA_AHORROS','CUENTA_CORRIENTE')))";
+        try (Cursor c = db.rawQuery(sql, new String[]{
+                fecha.withDayOfMonth(1).toString(), fecha.toString(), excluir == null ? "" : excluir})) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    private static long debitosBajoMonto(SQLiteDatabase db, String cuenta, LocalDate fecha, String excluir) {
+        String sql = "SELECT COALESCE(SUM(m.monto_cent),0) FROM movimientos m "
+            + "WHERE m.cuenta_origen_id=? AND m.fecha>=? AND m.fecha<=? AND m.id<>? "
+            + "AND (m.transferencia_id IS NULL OR m.transferencia_id<>?) AND m.tipo IN ('gasto','transferencia') "
+            + "AND m.estado='completo' AND m.eliminado_ms IS NULL AND COALESCE(m.canal_legacy,'')<>'Conciliación' "
+            + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id=m.id AND mm.moneda<>'COP') "
+            + "AND " + PoliticaCuentas.NATURALEZA_EN_FECHA + "='DEPOSITO_BAJO_MONTO'";
+        String omitir = excluir == null ? "" : excluir;
+        try (Cursor c = db.rawQuery(sql, new String[]{
+                cuenta, fecha.withDayOfMonth(1).toString(), fecha.toString(), omitir, omitir})) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    static final class CupoBajoMonto {
+        final long tope;
+        final long saldo;
+        final long debitos;
+
+        CupoBajoMonto(long tope, long saldo, long debitos) {
+            this.tope = tope;
+            this.saldo = saldo;
+            this.debitos = debitos;
+        }
+
+        CupoBajoMonto proyectar(long entradas, long salidas) {
+            return new CupoBajoMonto(tope, saldo + entradas - salidas, debitos + salidas);
+        }
+
+        boolean alerta() {
+            return NaturalezaCuenta.alertaCupo(saldo, tope) || NaturalezaCuenta.alertaCupo(debitos, tope);
+        }
+
+        long disponibleSaldo() { return Math.max(0L, tope - Math.max(0L, saldo)); }
+        long disponibleDebitos() { return Math.max(0L, tope - debitos); }
+    }
+
+    static synchronized CupoBajoMonto cupoBajoMonto(Context contexto, String cuenta, LocalDate fecha, long saldo) {
+        SQLiteDatabase db = db(contexto);
+        if (PoliticaCuentas.naturaleza(db, cuenta, fecha.toString()) != NaturalezaCuenta.DEPOSITO_BAJO_MONTO) return null;
+        long tope = NaturalezaCuenta.topeOperativoCent(PoliticaCuentas.uvt(db, fecha).pesos);
+        return new CupoBajoMonto(tope, saldo, debitosBajoMonto(db, cuenta, fecha, null));
+    }
+
     static synchronized Simulacion simular(Context contexto, LocalDate fecha, long montoCent, String cuenta,
-                              Long acumuladoCent, boolean demo) {
-        return simular(db(contexto), fecha, montoCent, cuenta, acumuladoCent, demo);
+                                            Long acumuladoCent, boolean demo, String excluir) {
+        return simular(db(contexto), fecha, montoCent, cuenta, acumuladoCent, demo, excluir);
     }
 
     private static Simulacion simular(SQLiteDatabase db, LocalDate fecha, long montoCent, String cuenta,
-                                     Long acumuladoCent, boolean demo) {
-        String dia = fecha.toString();
+                                     Long acumuladoCent, boolean demo, String excluir) {
         ContentValues snapshot = new ContentValues();
         snapshot.put("anio", fecha.getYear());
-        snapshot.put("acumulado_previo_cent", acumuladoCent);
         snapshot.put("es_estimacion", 1);
-        Long uvt = null;
-        boolean uvtVerificada = false;
-        try (Cursor c = db.rawQuery("SELECT id,valor_cent,verificada FROM uvt WHERE desde<=? AND hasta>?",
-                new String[]{dia, dia})) {
-            if (c.moveToFirst()) {
-                uvt = c.getLong(1);
-                uvtVerificada = c.getInt(2) == 1;
-                snapshot.put("uvt_id", c.getString(0));
-                snapshot.put("uvt_cent", uvt);
-            }
-        }
+        PoliticaCuentas.Uvt uvt = PoliticaCuentas.uvt(db, fecha);
+        snapshot.put("uvt_id", uvt.id);
+        snapshot.put("uvt_cent", Math.multiplyExact(uvt.pesos, 100L));
+
         CalculadoraGmf.Base base = null;
         Long tope = null;
-        int tarifa = 0;
+        int tarifa = 4;
         boolean confirmada = false;
-        if (cuenta != null) {
-            String sql = "SELECT r.id,r.tope_cent,r.tope_uvt,r.base,r.tarifa_por_mil,r.verificada "
+        String dia = fecha.toString();
+        NaturalezaCuenta naturaleza = PoliticaCuentas.naturaleza(db, cuenta, dia);
+        if (demo && cuenta != null) {
+            String sql = "SELECT r.id,r.tope_cent,r.tope_uvt,r.base,r.tarifa_por_mil "
                 + "FROM reglas_gmf r JOIN cuentas c ON r.tipo_id=c.tipo_id WHERE c.id=? AND r.desde<=? AND r.hasta>?";
             try (Cursor c = db.rawQuery(sql, new String[]{cuenta, dia, dia})) {
                 if (c.moveToFirst()) {
-                    boolean necesitaUvt = !c.isNull(2);
                     if (!c.isNull(1)) tope = c.getLong(1);
-                    if (necesitaUvt && uvt != null) tope = Math.multiplyExact(c.getLong(2), uvt);
+                    if (!c.isNull(2)) tope = Math.multiplyExact(c.getLong(2), uvt.pesos * 100);
                     base = CalculadoraGmf.Base.valueOf(c.getString(3).toUpperCase(Locale.ROOT));
                     tarifa = c.getInt(4);
-                    confirmada = (c.getInt(5) == 1 || demo)
-                        && (!necesitaUvt || (uvt != null && (uvtVerificada || demo)));
                     snapshot.put("regla_id", c.getString(0));
-                    snapshot.put("tope_cent", tope);
-                    snapshot.put("base", c.getString(3));
-                    snapshot.put("tarifa_por_mil", tarifa);
+                    confirmada = true;
                 }
             }
+        } else if (naturaleza == NaturalezaCuenta.DEPOSITO_BAJO_MONTO) {
+            // Art. 879, numeral 25 y parágrafo 4. Estimación local por depósito.
+            if (acumuladoCent == null) acumuladoCent = debitosBajoMonto(db, cuenta, fecha, excluir);
+            base = CalculadoraGmf.Base.EXCESO;
+            tope = naturaleza.topeGmfCent(uvt.pesos);
+            confirmada = true;
+        } else if (PoliticaCuentas.admiteMarca350(naturaleza)) {
+            Set<String> marcadas = PoliticaCuentas.marcasOrdinarias(db, dia);
+            if (marcadas.size() <= 1 || !marcadas.contains(cuenta)) {
+                if (marcadas.contains(cuenta)) {
+                    if (acumuladoCent == null) acumuladoCent = acumuladoGmfLocal(db, fecha, excluir);
+                    base = CalculadoraGmf.Base.EXCESO;
+                    tope = naturaleza.topeGmfCent(uvt.pesos);
+                } else {
+                    base = CalculadoraGmf.Base.DEBITO;
+                    tope = 0L;
+                }
+                confirmada = true;
+            }
         }
+
+        snapshot.put("base", base == null ? null : base.name().toLowerCase(Locale.ROOT));
+        snapshot.put("tarifa_por_mil", base == null ? null : tarifa);
+        snapshot.put("tope_cent", tope);
+        snapshot.put("acumulado_previo_cent", acumuladoCent);
+        int porcentajeAlerta = !demo && PoliticaCuentas.admiteMarca350(naturaleza)
+            ? NaturalezaCuenta.PORCENTAJE_ALERTA_GMF_350 : 90;
         CalculadoraGmf.Resultado resultado = CalculadoraGmf.calcular(
-            montoCent, acumuladoCent, tope, base, tarifa, confirmada);
+            montoCent, acumuladoCent, tope, base, tarifa, confirmada, porcentajeAlerta);
         snapshot.put("estado", resultado.estado.name().toLowerCase(Locale.ROOT));
         snapshot.put("base_gravable_cent", resultado.baseGravableCent);
         snapshot.put("impuesto_cent", resultado.impuestoCent);
-        return new Simulacion(snapshot, resultado);
+        return new Simulacion(snapshot, resultado, porcentajeAlerta);
+    }
+
+    static final class SugerenciaAsistente {
+        String origen;
+        String destino;
+        String categoria;
+        String motivo;
+
+        SugerenciaAsistente(String motivo) {
+            this.motivo = motivo;
+        }
+    }
+
+    private static final class CuentaAsistente {
+        final String id;
+        final String nombre;
+        final String banco;
+
+        CuentaAsistente(String id, String nombre, String banco) {
+            this.id = id;
+            this.nombre = nombre;
+            this.banco = banco;
+        }
+
+        int coincidencia(String texto) {
+            if (!"principal".equals(nombre) && !nombre.isEmpty() && Movimiento.coincideAlias(texto, nombre))
+                return 100 + nombre.length();
+            if (Movimiento.coincideAlias(texto, banco)) return banco.length();
+            return 0;
+        }
+    }
+
+    static synchronized SugerenciaAsistente sugerirAsistente(Context contexto, AsistenteMonai.Interpretacion orden,
+                                                            String texto, String moneda) {
+        SugerenciaAsistente salida = new SugerenciaAsistente(orden.motivo);
+        String normal = Movimiento.normalizarAlias(texto);
+        String comercio = Movimiento.comercio(texto);
+        if (!comercio.isEmpty()) salida.motivo = comercio;
+        ArrayList<CuentaAsistente> activas = cuentasAsistente(contexto, moneda);
+        java.util.Map<String, String> historial = aprenderAsistente(contexto, orden.tipo.id,
+            Movimiento.normalizarAlias(salida.motivo), comercio, moneda, activas);
+        String cuentaHistorial = historial.get("cuenta");
+        String aliasCuenta = null;
+        for (Alias alias : alias(contexto)) {
+            if (!Movimiento.coincideAlias(normal, alias.palabra)) continue;
+            if (salida.categoria == null) salida.categoria = alias.categoria;
+            if (aliasCuenta == null && existeCuentaAsistente(activas, alias.cuenta)) aliasCuenta = alias.cuenta;
+        }
+        if (salida.categoria == null) salida.categoria = categoriaEnFrase(contexto, normal);
+        if (salida.categoria == null) salida.categoria = historial.get("categoria");
+        if (salida.categoria == null) salida.categoria = categoriaPorPalabras(normal, orden.tipo);
+
+        if (orden.tipo == AsistenteMonai.Tipo.TRANSFERENCIA) {
+            salida.origen = elegirCuentaAsistente(activas, Movimiento.normalizarAlias(orden.origen), null);
+            salida.destino = elegirCuentaAsistente(activas, Movimiento.normalizarAlias(orden.destino), null);
+            return salida;
+        }
+        boolean ingreso = orden.tipo == AsistenteMonai.Tipo.INGRESO;
+        String lado = ingreso ? orden.destino : orden.origen;
+        String mencion = lado.isEmpty() ? normal : Movimiento.normalizarAlias(lado);
+        String cuenta = elegirCuentaAsistente(activas, mencion, aliasCuenta == null ? cuentaHistorial : aliasCuenta);
+        boolean requiereSeleccion = !lado.isEmpty() || activas.stream().anyMatch(c -> c.coincidencia(mencion) > 0)
+            || CatalogoLocal.entidades(contexto).stream()
+                .anyMatch(banco -> Movimiento.coincideAlias(mencion, Movimiento.normalizarAlias(banco.nombre)));
+        if (cuenta == null && !requiereSeleccion) cuenta = aliasCuenta == null ? cuentaHistorial : aliasCuenta;
+        if (cuenta == null && !requiereSeleccion) {
+            String sugerida = CuentasLocales.sugerida(contexto, orden.tipo.id, !ingreso);
+            if (existeCuentaAsistente(activas, sugerida)) cuenta = sugerida;
+            else if (activas.size() == 1) cuenta = activas.get(0).id;
+        }
+        if (ingreso) salida.destino = cuenta;
+        else salida.origen = cuenta;
+        return salida;
+    }
+
+    private static ArrayList<CuentaAsistente> cuentasAsistente(Context contexto, String moneda) {
+        ArrayList<CuentaAsistente> opciones = new ArrayList<>();
+        String sql = "SELECT c.id,c.nombre,b.nombre,COALESCE(e.nombre,b.nombre) "
+            + "FROM cuentas c JOIN tipos_cuenta t ON t.id=c.tipo_id JOIN bancos b ON b.id=t.banco_id "
+            + "LEFT JOIN entidades_financieras e ON e.banco_id=b.id LEFT JOIN monedas_cuentas mc ON mc.cuenta_id=c.id "
+            + "WHERE c.activa=1 AND t.activo=1 AND b.activo=1 AND COALESCE(mc.moneda,'COP')=?";
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{moneda})) {
+            while (c.moveToNext()) {
+                String banco = Movimiento.normalizarAlias(c.getString(3));
+                opciones.add(new CuentaAsistente(c.getString(0), Movimiento.normalizarAlias(c.getString(1)), banco));
+                String legal = Movimiento.normalizarAlias(c.getString(2));
+                if (!legal.equals(banco)) opciones.add(new CuentaAsistente(c.getString(0), "", legal));
+                if (banco.equals("nu colombia")) opciones.add(new CuentaAsistente(c.getString(0), "", "nu"));
+                if (banco.equals("lulo bank")) opciones.add(new CuentaAsistente(c.getString(0), "", "lulo"));
+                if (banco.equals("bbva colombia")) opciones.add(new CuentaAsistente(c.getString(0), "", "bbva"));
+            }
+        }
+        return opciones;
+    }
+
+    private static boolean existeCuentaAsistente(ArrayList<CuentaAsistente> activas, String id) {
+        return id != null && activas.stream().anyMatch(c -> id.equals(c.id));
+    }
+
+    private static String elegirCuentaAsistente(ArrayList<CuentaAsistente> activas, String texto, String preferida) {
+        int maxima = 0;
+        java.util.Set<String> candidatas = new java.util.LinkedHashSet<>();
+        for (CuentaAsistente cuenta : activas) {
+            int peso = cuenta.coincidencia(texto);
+            if (peso <= 0 || peso < maxima) continue;
+            if (peso > maxima) candidatas.clear();
+            candidatas.add(cuenta.id);
+            maxima = peso;
+        }
+        if (candidatas.contains(preferida)) return preferida;
+        return candidatas.size() == 1 ? candidatas.iterator().next() : null;
+    }
+
+    static synchronized String categoriaEnFrase(Context contexto, String texto) {
+        String encontrada = null;
+        int longitud = 0;
+        for (Opcion opcion : categorias(contexto)) {
+            String nombre = Movimiento.normalizarAlias(opcion.nombre);
+            if (nombre.length() > longitud && Movimiento.coincideAlias(texto, nombre)) {
+                encontrada = opcion.id;
+                longitud = nombre.length();
+            }
+        }
+        return encontrada;
+    }
+
+    private static String categoriaPorPalabras(String texto, AsistenteMonai.Tipo tipo) {
+        if (tipo == AsistenteMonai.Tipo.INGRESO) {
+            if (algunaPalabra(texto, "quincena", "nomina", "sueldo")) return "salario";
+            if (algunaPalabra(texto, "vendi", "venta", "pedido pagado")) return "ventas";
+        }
+        if (tipo == AsistenteMonai.Tipo.GASTO) {
+            if (algunaPalabra(texto, "almuerzo", "desayuno", "cena", "domicilio", "comida")) return "domicilios_app";
+            if (algunaPalabra(texto, "uber", "didi", "pasaje", "bus", "gasolina", "taxi")) return "transporte";
+            if (algunaPalabra(texto, "luz", "agua", "internet", "gas", "celular")) return "servicios";
+            if (algunaPalabra(texto, "mercado", "supermercado", "d1", "tiendas ara", "verduras")) return "mercado";
+        }
+        return null;
+    }
+
+    private static boolean algunaPalabra(String texto, String... palabras) {
+        for (String palabra : palabras) if (Movimiento.coincideAlias(texto, palabra)) return true;
+        return false;
+    }
+
+    private static java.util.Map<String, String> aprenderAsistente(Context contexto, String tipo, String motivo,
+            String comercio, String moneda, ArrayList<CuentaAsistente> activas) {
+        java.util.Map<String, Integer> cuentas = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Integer> categorias = new java.util.LinkedHashMap<>();
+        String sql = "SELECT m.motivo,d.comercio,m.categoria_id,CASE WHEN m.tipo='ingreso' "
+            + "THEN m.cuenta_destino_id ELSE m.cuenta_origen_id END FROM movimientos m "
+            + "LEFT JOIN datos_operacion d ON d.movimiento_id=m.id "
+            + "LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id "
+            + "WHERE m.tipo=? AND COALESCE(mm.moneda,'COP')=? AND m.estado='completo' AND m.eliminado_ms IS NULL "
+            + "AND m.transferencia_id IS NULL AND COALESCE(m.canal_legacy,'')<>'Conciliación' "
+            + "ORDER BY m.fecha DESC,m.registrado_ms DESC,m.id LIMIT 500";
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{tipo, moneda})) {
+            while (c.moveToNext()) {
+                String anterior = Movimiento.normalizarAlias(cadena(c, 0));
+                boolean mismoComercio = !comercio.isEmpty() && comercio.equals(cadena(c, 1));
+                boolean mismoMotivo = motivo.length() >= 4 && anterior.length() >= 4
+                    && (Movimiento.coincideAlias(motivo, anterior) || Movimiento.coincideAlias(anterior, motivo));
+                if (!mismoComercio && !mismoMotivo) continue;
+                String categoria = c.getString(2), cuenta = c.getString(3);
+                if (categoria != null) categorias.merge(categoria, 1, Integer::sum);
+                if (existeCuentaAsistente(activas, cuenta)) cuentas.merge(cuenta, 1, Integer::sum);
+            }
+        }
+        java.util.Map<String, String> resultado = new java.util.HashMap<>();
+        resultado.put("categoria", masFrecuente(categorias));
+        resultado.put("cuenta", masFrecuente(cuentas));
+        return resultado;
+    }
+
+    private static String masFrecuente(java.util.Map<String, Integer> frecuencias) {
+        String mejor = null;
+        int max = 0;
+        for (java.util.Map.Entry<String, Integer> entrada : frecuencias.entrySet()) {
+            if (entrada.getValue() > max) {
+                mejor = entrada.getKey();
+                max = entrada.getValue();
+            }
+        }
+        return mejor;
+    }
+
+    static synchronized long gastoAsistente(Context contexto, LocalDate desde, LocalDate hasta, String moneda,
+                                            String categoria, Long maximo) {
+        String sql = "SELECT COALESCE(SUM(m.monto_cent),0) FROM movimientos m "
+            + "LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id WHERE m.fecha>=? AND m.fecha<=? "
+            + "AND m.tipo='gasto' AND m.estado='completo' AND m.eliminado_ms IS NULL "
+            + "AND COALESCE(m.canal_legacy,'')<>'Conciliación' AND COALESCE(mm.moneda,'COP')=? "
+            + "AND (?='' OR m.categoria_id=?) AND (?='' OR m.monto_cent<=CAST(? AS INTEGER))";
+        String cat = categoria == null ? "" : categoria, max = maximo == null ? "" : maximo.toString();
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde.toString(), hasta.toString(), moneda, cat, cat, max, max})) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    static final class DisponibleAsistente {
+        final long saldoLibre;
+        final long compromisos;
+        final Long presupuesto;
+        final long dias;
+        final long diario;
+
+        DisponibleAsistente(long saldoLibre, long compromisos, Long presupuesto, long dias) {
+            this.saldoLibre = saldoLibre;
+            this.compromisos = compromisos;
+            this.presupuesto = presupuesto;
+            this.dias = dias;
+            long libre = Math.max(0, saldoLibre - compromisos);
+            diario = (presupuesto == null ? libre : Math.min(libre, presupuesto)) / dias;
+        }
+    }
+
+    static synchronized DisponibleAsistente disponibleAsistente(Context contexto, LocalDate hoy, String moneda) {
+        YearMonth mes = YearMonth.from(hoy);
+        long saldo = 0;
+        for (CuentasLocales.Saldo cuenta : CuentasLocales.saldos(contexto, hoy)) {
+            if (cuenta.activa && moneda.equals(cuenta.moneda)) saldo += cuenta.total - cuenta.reservado;
+        }
+        long pendientes = CatalogoLocal.COP.equals(moneda) ? compromisosHasta(contexto, mes) : 0;
+        Long limite = null;
+        if (CatalogoLocal.COP.equals(moneda)) {
+            for (Presupuesto p : presupuestos(contexto, mes)) {
+                limite = (limite == null ? 0 : limite) + Math.max(0L, p.limite - p.gastado);
+            }
+        }
+        return new DisponibleAsistente(saldo, pendientes, limite, mes.lengthOfMonth() - hoy.getDayOfMonth() + 1L);
+    }
+
+    private static long compromisosHasta(Context contexto, YearMonth mes) {
+        long suma = 0;
+        for (Compromiso compromiso : compromisos(contexto)) {
+            if (compromiso.terminado()) continue;
+            long pagadosHasta = java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(compromiso.primera), mes) + 1;
+            if (compromiso.plazoFijo()) pagadosHasta = Math.min(pagadosHasta, compromiso.cuotas);
+            suma += Math.max(0L, pagadosHasta - compromiso.pagadas) * compromiso.cuotaCent;
+        }
+        return suma;
     }
 
     static synchronized void editar(Context contexto, String id, String motivo, boolean eliminar) {

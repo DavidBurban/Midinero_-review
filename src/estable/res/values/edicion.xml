@@ -1,3 +1,4 @@
 <resources>
     <string name="nombre_app">Mi Dinero</string>
+    <string name="fuente_actualizaciones" translatable="false"></string>
 </resources>

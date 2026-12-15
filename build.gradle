@@ -4,22 +4,47 @@ plugins {
 android {
     namespace 'co.registro.movimientos'
     compileSdk 35
-    sourceSets.main.assets.srcDir('database/migrations')
+    // Review evoluciona en src/main. Estable compila la instantánea limpia de la 1.4.
+    sourceSets {
+        main {
+            manifest.srcFile 'src/comun/AndroidManifest.xml'
+            java.setSrcDirs([])
+            res.setSrcDirs([])
+        }
+        estable {
+            manifest.srcFile 'src/estable/congelado/src/main/AndroidManifest.xml'
+            java.setSrcDirs(['src/estable/congelado/src/main/java'])
+            res.setSrcDirs(['src/estable/res', 'src/estable/congelado/src/main/res'])
+            assets.setSrcDirs(['src/estable/congelado/database/migrations'])
+        }
+        review {
+            manifest.srcFile 'src/main/AndroidManifest.xml'
+            java.setSrcDirs(['src/main/java'])
+            res.setSrcDirs(['src/review/res', 'src/main/res'])
+            assets.setSrcDirs(['database/migrations', 'src/review/assets'])
+        }
+    }
     defaultConfig {
         applicationId 'co.registro.movimientos'
         minSdk 29
         targetSdk 34
-        versionCode 14
-        versionName '1.3'
     }
     flavorDimensions 'distribucion'
     productFlavors {
-        estable { dimension 'distribucion' }
+        estable {
+            dimension 'distribucion'
+            versionCode 16
+            versionName '1.4'
+        }
         review {
             dimension 'distribucion'
             applicationIdSuffix '.prueba'
-            versionCode 16
-            versionName '1.4 Preview'
+            versionCode 31
+            versionName '1.7.5'
         }
     }
+}
+
+dependencies {
+    reviewImplementation files('libs/review/tesseract4android-4.9.0.aar')
 }
