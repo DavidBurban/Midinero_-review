@@ -126,6 +126,32 @@ En **Respaldo y portabilidad**, guarda o comparte SQLite y CSV. El PDF mensual
 se genera desde **Reportes**. Para enviarlos a Google Drive, selecciónalo en
 el menú de Android. La subida la gestiona Drive cuando hay conexión.
 
+## Cambios desde Estable 1.4
+
+| Versiones | Cambios principales |
+|---|---|
+| 1.4 | Atajos del ícono, calculadora, fechas rápidas, duplicar, compartir avisos y controles de privacidad visual. |
+| 1.5 a 1.5.9 | Presupuestos, fusión de avisos duplicados, navegación dedicada para Ajustes y Detalles, catálogo bancario, monedas y consignaciones desde efectivo. |
+| 1.6 a 1.6.3 | Cuentas favoritas, saldos de apertura, bolsillos, conciliación, historial por cuenta y cálculo por naturaleza de cuenta. |
+| 1.7.0 a 1.7.6 | Asistente local, lectura de recibos, apariencias Verde y Azul, alcancías, buscador por fechas y reportes PDF. Se retiró el micrófono en 1.7.6. |
+| 1.7.8 y 1.7.9 | UVT 2027 por vigencia, normalización de nombres como «neki» y «dabiplata» y control de cupo de tarjetas. |
+| 1.7.10 | Cupos de 4×1000 por titular, promoción del código compartido a Estable, migración SQLite 13 y envío de CSV con el menú de Android. |
+
+Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md).
+
+## Publicar Review 1.7.10 en GitHub
+
+1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
+2. Crea la etiqueta `v1.7.10` sobre `main` y titula la entrega **Mi Dinero Review 1.7.10**.
+3. Copia las notas de la versión en el changelog. Adjunta `MiDinero-1.7.10-review.apk` y, si deseas compartir el código, `MiDinero-1.7.10-codigo.zip`.
+4. Marca **Pre-release** y elige **Publish release**. Solo quienes tengan acceso al repositorio podrán descargar los archivos.
+
+La actualización automática usa el [repositorio público de distribución](https://github.com/DavidBurban/MiDinero-actualizaciones).
+Allí el release debe incluir primero los APK firmados y después los índices
+`review.json` y `estable.json` deben quedar en la raíz de `main`. El archivo
+`MiDinero-1.7.10-estable-sin-firma.apk` está preparado para firmar con la clave
+histórica de Estable antes de distribuirlo como instalable.
+
 ## Review 1.5
 
 - La portada tiene superficies de cristal, tema claro u oscuro según Android,
