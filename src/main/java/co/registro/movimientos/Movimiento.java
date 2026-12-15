@@ -21,7 +21,7 @@ final class Movimiento {
         "\\b(pagaste|pago exitoso|pago exitosamente|compra exitosa|compra aprobada|realizaste una compra|compraste|enviaste|retiraste|transferiste|transferencia enviada)\\b");
     private static final String ENTIDAD =
         "(?:banco bogota|banco de bogota|banco caja social|banco falabella|banco popular"
-        + "|banco de occidente|banco agrario|banco av villas|bancoomeva|bancolombia|nequi"
+        + "|banco de occidente|banco agrario|banco av villas|bancoomeva|bancolombia a la mano|bancolombia|nequi"
         + "|bbva|davivienda|daviplata|nubank|nu colombia|lulo bank|lulo|finandina"
         + "|scotiabank colpatria|colpatria|itau|banco union|banco pichincha|banco serfinanza"
         + "|banco santander|santander|movii|dale|rappi(?:pay)?|ual[aá])";
@@ -86,7 +86,7 @@ final class Movimiento {
                 || coincideAlias(normal, "exito sas") || "exito".equals(normal)) return "Éxito";
         if (coincideAlias(normal, "uber")) return "Uber";
         if (coincideAlias(normal, "didi")) return "DiDi";
-        if (coincideAlias(normal, "rappi") && !coincideAlias(normal, "rappi pay")) return "Rappi";
+        if (coincideAlias(normal, "rappi") && !coincideAlias(NombresBancarios.menciones(normal), "rappipay")) return "Rappi";
         return "";
     }
 
@@ -120,7 +120,12 @@ final class Movimiento {
         if (monto.signum() <= 0 || monto.compareTo(new BigDecimal("1000000000000")) >= 0) return null;
         if (candidato.find()) return null;
 
+        normal = NombresBancarios.menciones(normal);
         String reportante = bancoConocido.isEmpty() ? entidad(BANCO_EMISOR.matcher(normal)) : bancoConocido;
+        if (!bancoConocido.isEmpty()) {
+            String conocido = NombresBancarios.clave(bancoConocido);
+            if (BANCO_MENCIONADO.matcher(conocido).matches()) reportante = nombre(conocido);
+        }
         Matcher cuenta = BANCO_CUENTA.matcher(normal);
         String banco = "";
         String textoSinCuenta = normal;
@@ -167,6 +172,10 @@ final class Movimiento {
     private static String nombre(String entidad) {
         switch (entidad) {
             case "bbva": return "BBVA";
+            case "bancolombia a la mano": return "Bancolombia A la Mano";
+            case "lulo bank": return "Lulo Bank";
+            case "rappipay": return "RappiPay";
+            case "scotiabank colpatria": return "Scotiabank Colpatria";
             case "banco bogota":
             case "banco de bogota": return "Banco de Bogotá";
             case "itau": return "Itaú";

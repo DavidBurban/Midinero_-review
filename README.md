@@ -114,7 +114,7 @@ clave original. Sin fuentes publicadas la app sigue funcionando localmente.
 | Canal | Nombre de la app | Versión | Código Android |
 |---|---|---|---:|
 | Estable | Mi Dinero | 1.4 | 16 |
-| Review | Mi Dinero Review | 1.7.8 | 33 |
+| Review | Mi Dinero Review | 1.7.9 | 34 |
 
 Estable 1.4 se compila con la instantánea del tag `v1.4.0-preview` y
 el identificador `co.registro.movimientos`. Incluye los atajos, la calculadora,
@@ -382,3 +382,15 @@ La migración SQLite 12 añade la UVT de referencia del proyecto DIAN del
 enero de 2027 al 1 de enero de 2028 excluido. El valor de $52.374 COP
 continúa para 2026 y los ajustes personalizados por año conservan su
 prioridad. El valor de referencia procede de un proyecto de resolución.
+
+## Review 1.7.9
+
+- El reconocimiento local entiende variantes de texto como «Neki» y «Neky»
+  para Nequi, «Davi Plata» para DaviPlata y «Be Be Uve A» para BBVA. Se aplica
+  a avisos, comprobantes y frases del registro rápido.
+- Al escribir el nombre de una entidad conocida en «Otra entidad personalizada»,
+  el formulario vuelve al catálogo y deja revisar sus productos antes de guardar.
+- Para sugerir una cuenta, el asistente usa la entidad y, si el texto lo indica,
+  el tipo de producto vigente en la fecha del movimiento. Conserva la confirmación
+  manual del movimiento.
+- Se conserva SQLite 12, con las mismas vigencias UVT y datos históricos.

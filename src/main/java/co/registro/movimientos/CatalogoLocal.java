@@ -37,6 +37,35 @@ final class CatalogoLocal {
         return opciones;
     }
 
+    static EntidadFinanciera identificarEntidad(Context contexto, String nombre) {
+        return identificarEntidad(Registro.db(contexto), nombre);
+    }
+
+    private static EntidadFinanciera identificarEntidad(SQLiteDatabase db, String nombre) {
+        String clave = NombresBancarios.clave(nombre);
+        if (clave.isEmpty()) return null;
+        EntidadFinanciera encontrada = null;
+        int mejor = -1;
+        String sql = "SELECT " + DATOS_ENTIDAD + ",b.nombre,b.activo,e.banco_id IS NOT NULL FROM bancos b "
+            + "LEFT JOIN entidades_financieras e ON e.banco_id=b.id ORDER BY b.id";
+        try (Cursor c = db.rawQuery(sql, null)) {
+            while (c.moveToNext()) {
+                String visible = c.getString(1);
+                String registrado = c.getString(6);
+                if (!clave.equals(NombresBancarios.clave(visible)) && !clave.equals(NombresBancarios.clave(registrado)))
+                    continue;
+                boolean exacta = clave.equals(Movimiento.normalizarAlias(visible))
+                    || clave.equals(Movimiento.normalizarAlias(registrado));
+                int calidad = 4 * c.getInt(8) + 2 * (exacta ? 1 : 0) + c.getInt(7);
+                if (calidad > mejor) {
+                    encontrada = entidad(c);
+                    mejor = calidad;
+                }
+            }
+        }
+        return encontrada;
+    }
+
     static EntidadFinanciera entidadCuenta(Context contexto, String id) {
         return entidadPorRelacion(Registro.db(contexto), id, true);
     }
@@ -164,7 +193,21 @@ final class CatalogoLocal {
             if (tipo == null) {
                 String entidad = nombreValido(entidadNueva, "Escribe el nombre de la entidad.");
                 String producto = nombreValido(tipoNuevo, "Escribe el tipo de producto.");
-                String banco = buscarOCrear(db, "bancos", entidad, null);
+                EntidadFinanciera conocida = identificarEntidad(db, entidad);
+                if (conocida != null) {
+                    try (Cursor c = db.rawQuery("SELECT activo FROM bancos WHERE id=?", new String[]{conocida.id})) {
+                        if (!c.moveToFirst() || c.getInt(0) != 1)
+                            throw new IllegalArgumentException(conocida.nombre + " no está disponible para cuentas nuevas.");
+                    }
+                    if (COP.equals(moneda) && conocida.perfil != EntidadFinanciera.Perfil.EFECTIVO)
+                        PoliticaCuentas.validarNaturaleza(db, conocida, naturalezaCuenta);
+                }
+                if (conocida != null && COP.equals(moneda)
+                        && conocida.perfil != EntidadFinanciera.Perfil.PERSONALIZADA
+                        && conocida.perfil != EntidadFinanciera.Perfil.EFECTIVO) {
+                    producto = nombreProducto(naturalezaCuenta);
+                }
+                String banco = conocida == null ? buscarOCrear(db, "bancos", entidad, null) : conocida.id;
                 tipo = buscarOCrear(db, "tipos_cuenta", producto, banco);
             }
             EntidadFinanciera entidad = entidadTipo(db, tipo);

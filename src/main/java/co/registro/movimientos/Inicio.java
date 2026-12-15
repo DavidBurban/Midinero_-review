@@ -3648,8 +3648,10 @@ public final class Inicio extends Activity {
         ArrayList<EntidadFinanciera> entidades = CatalogoLocal.entidadesFinancieras(this);
         entidades.add(CatalogoLocal.personalizada());
         int inicial = sugerida.isEmpty() ? 0 : entidades.size() - 1;
-        if (bancoInicial != null) {
-            for (int i = 0; i < entidades.size(); i++) if (bancoInicial.equals(entidades.get(i).id)) inicial = i;
+        EntidadFinanciera sugeridaExistente = sugerida.isEmpty() ? null : CatalogoLocal.identificarEntidad(this, sugerida);
+        String bancoPreferido = bancoInicial == null && sugeridaExistente != null ? sugeridaExistente.id : bancoInicial;
+        if (bancoPreferido != null) {
+            for (int i = 0; i < entidades.size(); i++) if (bancoPreferido.equals(entidades.get(i).id)) inicial = i;
         }
         Spinner entidad = selector(caja, "Entidad en Colombia", entidades, inicial);
         TextView marca = texto(caja, "", 14, cristal.gris, true);
@@ -3702,6 +3704,21 @@ public final class Inicio extends Activity {
             .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             EntidadFinanciera elegida = (EntidadFinanciera) entidad.getSelectedItem();
+            if (elegida.id == null) {
+                EntidadFinanciera conocida = CatalogoLocal.identificarEntidad(this, otraEntidad.getText().toString());
+                if (conocida != null) {
+                    for (int i = 0; i < entidades.size(); i++) {
+                        if (conocida.id.equals(entidades.get(i).id)) {
+                            entidad.setSelection(i);
+                            Toast.makeText(this, "Identifiqué " + conocida.nombre + ". Revisa el producto antes de guardar.",
+                                Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                    }
+                    otraEntidad.setError(conocida.nombre + " no está disponible para cuentas nuevas.");
+                    return;
+                }
+            }
             Registro.Opcion producto = opcionesProducto.getVisibility() == View.VISIBLE
                 ? (Registro.Opcion) tipo.getSelectedItem() : null;
             NaturalezaCuenta elegidaNaturaleza = tiposLegales.getVisibility() == View.VISIBLE

@@ -1,5 +1,19 @@
 # Historial de Mi Dinero
 
+## Review 1.7.9 · código 34
+
+### Añadido
+- Equivalencias locales de nombres bancarios para errores comunes de transcripción, incluidos «Neki», «Neky», «Davi Plata» y «Be Be Uve A».
+- Selección de cuenta con el tipo de producto indicado en el texto cuando existe una coincidencia. Las naturalezas de productos se consultan por fecha.
+
+### Modificado / Mejorado
+- Alta de cuentas, avisos, movimientos de texto y registros por lotes usan las equivalencias del catálogo.
+- Al reconocer una entidad en el alta personalizada, se vuelve a sus productos para que la persona confirme.
+- SQLite 12 y las vigencias UVT permanecen iguales a Review 1.7.8. Se conservan las cuentas existentes.
+
+### Eliminado / Reemplazado
+- El alta personalizada deja de crear una entidad nueva para las variantes reconocidas.
+
 ## Review 1.7.8 · código 33
 
 ### Añadido
