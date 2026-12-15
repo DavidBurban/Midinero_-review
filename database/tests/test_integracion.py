@@ -47,6 +47,30 @@ class IntegracionEscritorio(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE alcancias SET objetivo_cent=0")
 
+    def test_uvt_2027_migra_con_vigencia_y_respeta_valores_anteriores(self):
+        base = sqlite3.connect(":memory:")
+        self.addCleanup(base.close)
+        base.execute("PRAGMA foreign_keys=ON")
+        for sql in MIGRACIONES[:11]:
+            base.executescript(sql.read_text())
+        base.execute("INSERT INTO uvt_configurada VALUES (2027,56000)")
+        base.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,cuenta_origen_id,estado)
+            VALUES('uvt-historico','gasto','2026-12-31',1,10000,'catalogo_nequi_bajo','completo')""")
+        base.execute("""INSERT INTO snapshots_gmf(movimiento_id,anio,uvt_id,uvt_cent,tope_cent,impuesto_cent,estado,es_estimacion)
+            VALUES('uvt-historico',2026,'dian_2026',5237400,1833090000,0,'exento',1)""")
+        for _ in range(2):
+            base.executescript(MIGRACIONES[11].read_text())
+        consulta = "SELECT valor_cent,fuente FROM uvt WHERE desde<=? AND hasta>? AND verificada=1"
+        self.assertEqual(base.execute(consulta, ("2026-12-31",) * 2).fetchone(),
+                         (5237400, "Resolución DIAN 000238 de 2025"))
+        vigente = (5567300, "DIAN 2027 (proyecto 25-nov-2026)")
+        self.assertEqual(base.execute(consulta, ("2027-01-01",) * 2).fetchone(), vigente)
+        self.assertEqual(self.db.execute(consulta, ("2027-12-31",) * 2).fetchone(), vigente)
+        self.assertIsNone(base.execute(consulta, ("2028-01-01",) * 2).fetchone())
+        self.assertEqual(base.execute("SELECT valor_pesos FROM uvt_configurada WHERE anio=2027").fetchone(), (56000,))
+        self.assertEqual(base.execute("SELECT uvt_cent,tope_cent FROM snapshots_gmf").fetchone(), (5237400, 1833090000))
+        self.assertEqual(base.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_balance_reportes_y_comision(self):
         self.movimiento("ingreso", "ingreso", 15_000_000)
         self.movimiento("gasto", "gasto", 1_000_000)
@@ -409,8 +433,7 @@ class IntegracionEscritorio(unittest.TestCase):
         self.db.execute("""INSERT INTO snapshots_gmf
             (movimiento_id,anio,uvt_cent,tope_cent,impuesto_cent,estado,es_estimacion)
             VALUES ('mov',2026,5000000,1750000000,0,'exento',1)""")
-        self.db.execute("""INSERT INTO uvt VALUES
-            ('demo27',2027,'2027-01-01','2028-01-01',5400000,'Prueba',0)""")
+        self.db.execute("INSERT INTO uvt_configurada VALUES (2027,54000)")
         self.assertEqual(self.db.execute("SELECT uvt_cent,tope_cent FROM snapshots_gmf").fetchone(),
                          (5_000_000, 1_750_000_000))
         with self.assertRaises(sqlite3.IntegrityError):
@@ -475,7 +498,8 @@ class IntegracionEscritorio(unittest.TestCase):
         self.assertEqual(dato, (5_237_400, 1))
         self.assertEqual(dato[0] * 350, 1_833_090_000)
         vigente = "SELECT id FROM uvt WHERE desde<=? AND hasta>?"
-        self.assertIsNone(self.db.execute(vigente, ("2027-01-01", "2027-01-01")).fetchone())
+        self.assertEqual(self.db.execute(vigente, ("2027-01-01", "2027-01-01")).fetchone(), ("dian_2027",))
+        self.assertIsNone(self.db.execute(vigente, ("2028-01-01", "2028-01-01")).fetchone())
         self.db.execute("INSERT INTO gmf_cuentas_350 VALUES ('catalogo_nequi_bajo','2026-12-13','2026-12-20')")
         marca = "SELECT 1 FROM gmf_cuentas_350 WHERE desde<=? AND (hasta IS NULL OR hasta>?)"
         self.assertIsNone(self.db.execute(marca, ("2026-12-12", "2026-12-12")).fetchone())

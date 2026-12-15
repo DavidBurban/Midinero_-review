@@ -1,5 +1,16 @@
 # Historial de Mi Dinero
 
+## Review 1.7.8 · código 33
+
+### Añadido
+- Vigencia UVT 2027 de $55.673 COP según el proyecto DIAN del 25 de noviembre de 2026. Migración SQLite 12 para instalar o actualizar Review.
+
+### Modificado / Mejorado
+- La simulación usa el valor por fecha del movimiento. Para 2026 mantiene $52.374 COP y los valores configurados por año conservan prioridad.
+
+### Eliminado / Reemplazado
+- La vigencia 2027 tiene su propia referencia en lugar de reutilizar la de 2026 cuando falta un valor personalizado.
+
 ## Review 1.7.6 · código 32
 
 ### Añadido

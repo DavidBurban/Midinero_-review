@@ -114,7 +114,7 @@ clave original. Sin fuentes publicadas la app sigue funcionando localmente.
 | Canal | Nombre de la app | Versión | Código Android |
 |---|---|---|---:|
 | Estable | Mi Dinero | 1.4 | 16 |
-| Review | Mi Dinero Review | 1.7.6 | 32 |
+| Review | Mi Dinero Review | 1.7.8 | 33 |
 
 Estable 1.4 se compila con la instantánea del tag `v1.4.0-preview` y
 el identificador `co.registro.movimientos`. Incluye los atajos, la calculadora,
@@ -374,3 +374,11 @@ solo la comisión se suma a tus gastos.
 - Las alertas de 80 % y 100 % se registran por categoría y mes actual. Solo un aumento del límite habilita avisos nuevos para esa categoría y mes.
 - Los compromisos mensuales admiten un número de cuotas o una fecha final inclusiva. El último cobro posible depende del día de la primera cuota.
 - Las comprobaciones automáticas en red se activan desde Actualizaciones. El micrófono se retiró de Review.
+
+## Review 1.7.8
+
+La migración SQLite 12 añade la UVT de referencia del proyecto DIAN del
+25 de noviembre de 2026, $55.673 COP, con vigencia operativa del 1 de
+enero de 2027 al 1 de enero de 2028 excluido. El valor de $52.374 COP
+continúa para 2026 y los ajustes personalizados por año conservan su
+prioridad. El valor de referencia procede de un proyecto de resolución.
