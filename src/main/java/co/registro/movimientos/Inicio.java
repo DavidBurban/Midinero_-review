@@ -1220,7 +1220,8 @@ public final class Inicio extends Activity {
         if (cristal.moderna && esReview() && accesosEnColumna()) etiqueta.setVisibility(View.GONE);
         activarAcceso(celda, nombre, seleccionado, accion);
         celda.setTooltipText(nombre);
-        LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(0, -2, 1f);
+        float peso = cristal.moderna && icono == IconoPortada.Tipo.PRESUPUESTO ? 1.36f : 1f;
+        LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(0, -2, peso);
         if (cristal.moderna) {
             espacio.leftMargin = dp(2);
             espacio.rightMargin = dp(2);
