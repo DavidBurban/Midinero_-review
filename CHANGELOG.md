@@ -1,5 +1,21 @@
 # Historial de Mi Dinero
 
+## Review 1.7.24 · código 47
+
+### Añadido
+
+- Catálogo de categorías de ingresos y gastos, organizado por grupos, con
+  búsqueda por nombre o grupo en los cuatro temas.
+- Adelantos de sueldo y sus devoluciones, rendimientos, salario, cobros de
+  notificaciones bancarias y cuatro categorías para préstamos y abonos.
+
+### Modificado / Mejorado
+
+- La migración SQLite 18 conserva los nombres e identificadores de las
+  categorías anteriores y agrega solo las categorías necesarias.
+- Los avisos y el asistente sugieren categorías para frases explícitas,
+  como «Le presté 50 mil» o «Me adelantaron el sueldo».
+
 ## Review 1.7.23 · código 46
 
 ### Añadido

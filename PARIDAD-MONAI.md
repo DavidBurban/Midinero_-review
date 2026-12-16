@@ -31,7 +31,7 @@ en Ajustes.
 | Registro rápido desde texto y formulario | Disponible con lenguaje local, varios movimientos por frase, cuentas, alias y categorías sugeridas. |
 | Importación de avisos bancarios | Disponible con revisión, detección de duplicados y consentimiento explícito. Desde Review 1.7.23 solo se detectan avisos de las entidades con una cuenta activa. MonAi anuncia distintas automatizaciones según la plataforma. |
 | Lectura de recibos | Mi Dinero admite texto y OCR local de imágenes o primera página de PDF. MonAi también anuncia el reenvío por correo. |
-| Inicio con resumen y visualización por categorías | Disponible con balance, gastos, filtros y anillo de reportes. |
+| Inicio con resumen y visualización por categorías | Disponible con balance, gastos, filtros y anillo de reportes. Review 1.7.24 separa el catálogo de ingresos y gastos y añade búsqueda por nombre o grupo. |
 | Presupuesto por categoría y avisos de límite | Review 1.7.21 admite semanas, quincenas, meses y años por categoría, con avisos y arrastre opcional del saldo positivo en límites recurrentes. Los límites mensuales anteriores se conservan. |
 | Consultas financieras | Consultas comunes en español y cálculos locales disponibles. Las preguntas abiertas sin patrones siguen pendientes. |
 | Exportación e importación CSV | Exportación existente. Review 1.7.14 importa CSV con columnas configurables, vista previa, revisión de duplicados y protección de meses cerrados. La estructura exacta de un archivo exportado por MonAi se validará al recibir una muestra. |

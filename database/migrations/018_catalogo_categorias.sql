@@ -1,0 +1,121 @@
+CREATE TABLE IF NOT EXISTS categorias_clasificacion (
+    categoria_id TEXT PRIMARY KEY REFERENCES categorias(id),
+    codigo TEXT NOT NULL UNIQUE,
+    tipo TEXT NOT NULL CHECK(tipo IN ('ingreso','gasto')),
+    grupo TEXT NOT NULL
+);
+
+CREATE TEMP TABLE catalogo_categorias_nuevo (
+    id TEXT NOT NULL,
+    nombre TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    grupo TEXT NOT NULL
+);
+
+INSERT INTO catalogo_categorias_nuevo VALUES
+    ('mercado','Mercado','gasto','Comida y hogar'),
+    ('domicilios_app','Comida y domicilios','gasto','Comida y hogar'),
+    ('restaurantes','Restaurantes','gasto','Comida y hogar'),
+    ('cafes_mecato','Café, mecato y antojos','gasto','Comida y hogar'),
+    ('aseo_hogar','Aseo y artículos del hogar','gasto','Comida y hogar'),
+    ('transporte','Transporte','gasto','Movilidad'),
+    ('transporte_publico','Bus, metro y transporte público','gasto','Movilidad'),
+    ('taxis_apps','Taxi y plataformas de transporte','gasto','Movilidad'),
+    ('combustible','Combustible y carga eléctrica','gasto','Movilidad'),
+    ('parqueaderos_peajes','Parqueaderos y peajes','gasto','Movilidad'),
+    ('mantenimiento_vehiculo','Mantenimiento del vehículo','gasto','Movilidad'),
+    ('soat_revision','SOAT y revisión del vehículo','gasto','Movilidad'),
+    ('arriendo','Arriendo','gasto','Vivienda y servicios'),
+    ('hipoteca','Cuota de vivienda','gasto','Vivienda y servicios'),
+    ('administracion','Administración del inmueble','gasto','Vivienda y servicios'),
+    ('reparaciones_hogar','Reparaciones y mantenimiento del hogar','gasto','Vivienda y servicios'),
+    ('servicios','Servicios','gasto','Vivienda y servicios'),
+    ('energia','Energía eléctrica','gasto','Vivienda y servicios'),
+    ('agua','Acueducto y alcantarillado','gasto','Vivienda y servicios'),
+    ('gas_domiciliario','Gas domiciliario','gasto','Vivienda y servicios'),
+    ('internet_celular','Internet, celular y televisión','gasto','Vivienda y servicios'),
+    ('muebles_electrodomesticos','Muebles y electrodomésticos','gasto','Vivienda y servicios'),
+    ('consultas_medicas','Consultas y exámenes médicos','gasto','Salud y cuidado'),
+    ('farmacia','Medicamentos y farmacia','gasto','Salud y cuidado'),
+    ('odontologia','Odontología','gasto','Salud y cuidado'),
+    ('salud_mental','Terapia y salud mental','gasto','Salud y cuidado'),
+    ('seguros','Seguros','gasto','Salud y cuidado'),
+    ('cuidado_personal','Cuidado personal y peluquería','gasto','Salud y cuidado'),
+    ('deporte','Deporte y gimnasio','gasto','Salud y cuidado'),
+    ('ropa_calzado','Ropa y calzado','gasto','Salud y cuidado'),
+    ('mascotas','Mascotas y veterinaria','gasto','Familia y educación'),
+    ('cuidado_familiar','Cuidado y apoyo familiar','gasto','Familia y educación'),
+    ('matricula','Matrículas y pensiones educativas','gasto','Familia y educación'),
+    ('utiles_libros','Útiles, libros y materiales','gasto','Familia y educación'),
+    ('cursos','Cursos y formación','gasto','Familia y educación'),
+    ('donaciones','Donaciones y aportes solidarios','gasto','Familia y educación'),
+    ('regalos_dados','Regalos y celebraciones','gasto','Familia y educación'),
+    ('ocio','Entretenimiento y salidas','gasto','Ocio y viajes'),
+    ('viajes','Viajes y alojamiento','gasto','Ocio y viajes'),
+    ('suscripciones','Suscripciones y membresías','gasto','Ocio y viajes'),
+    ('tecnologia','Tecnología y accesorios','gasto','Ocio y viajes'),
+    ('comisiones_banco','Comisiones bancarias','gasto','Bancos, deudas e impuestos'),
+    ('cuota_manejo','Cuota de manejo','gasto','Bancos, deudas e impuestos'),
+    ('avisos_bancarios_cobro','Cobro de notificaciones bancarias','gasto','Bancos, deudas e impuestos'),
+    ('gasto_gmf','4×1000 y gravámenes bancarios','gasto','Bancos, deudas e impuestos'),
+    ('impuestos','Impuestos y trámites','gasto','Bancos, deudas e impuestos'),
+    ('multas','Multas y recargos','gasto','Bancos, deudas e impuestos'),
+    ('prestamo_entregado','Préstamo que hice','gasto','Bancos, deudas e impuestos'),
+    ('prestamo_pagado','Abono a préstamo o deuda','gasto','Bancos, deudas e impuestos'),
+    ('intereses_pagados','Intereses pagados','gasto','Bancos, deudas e impuestos'),
+    ('anticipo_salarial_devuelto','Descuento o devolución de adelanto de sueldo','gasto','Bancos, deudas e impuestos'),
+    ('compra_inventario','Inventario e insumos','gasto','Trabajo y negocio'),
+    ('costos_operativos','Gastos operativos del negocio','gasto','Trabajo y negocio'),
+    ('plataformas_comision','Comisiones de plataformas','gasto','Trabajo y negocio'),
+    ('oficina_herramientas','Oficina, equipos y herramientas','gasto','Trabajo y negocio'),
+    ('publicidad','Publicidad y marketing','gasto','Trabajo y negocio'),
+    ('envios','Envíos y mensajería','gasto','Trabajo y negocio'),
+    ('aporte_ahorro_externo','Aportes a inversión o ahorro externo','gasto','Ahorro e inversión'),
+    ('emergencias','Emergencias e imprevistos','gasto','Otros gastos'),
+    ('reembolso_pagado','Reembolso que pagué','gasto','Otros gastos'),
+    ('salario','Salario','ingreso','Trabajo'),
+    ('adelanto_salario','Adelanto de sueldo','ingreso','Trabajo'),
+    ('honorarios','Honorarios y trabajo independiente','ingreso','Trabajo'),
+    ('horas_extra','Horas extra y recargos','ingreso','Trabajo'),
+    ('bonificaciones','Bonos y comisiones laborales','ingreso','Trabajo'),
+    ('prima','Prima de servicios','ingreso','Trabajo'),
+    ('cesantias','Cesantías e intereses de cesantías','ingreso','Trabajo'),
+    ('liquidacion','Liquidación laboral','ingreso','Trabajo'),
+    ('incapacidad','Pago de incapacidad','ingreso','Trabajo'),
+    ('pension','Pensión','ingreso','Trabajo'),
+    ('ventas','Ventas','ingreso','Negocio y servicios'),
+    ('ingresos_plataforma','Ingresos de plataforma','ingreso','Negocio y servicios'),
+    ('servicios_cobrados','Servicios prestados','ingreso','Negocio y servicios'),
+    ('arriendos_recibidos','Arriendos recibidos','ingreso','Negocio y servicios'),
+    ('alquiler_activos','Alquiler de bienes y equipos','ingreso','Negocio y servicios'),
+    ('propinas','Propinas','ingreso','Negocio y servicios'),
+    ('rendimientos','Rendimientos','ingreso','Ahorro e inversión'),
+    ('intereses_recibidos','Intereses recibidos','ingreso','Ahorro e inversión'),
+    ('dividendos','Dividendos y utilidades','ingreso','Ahorro e inversión'),
+    ('inversion_liquidada','Retiro de inversión o CDT','ingreso','Ahorro e inversión'),
+    ('prestamo_recibido','Préstamo que me dieron','ingreso','Préstamos y devoluciones'),
+    ('prestamo_cobrado','Abono que recibí de un préstamo','ingreso','Préstamos y devoluciones'),
+    ('reembolso_recibido','Reembolso recibido','ingreso','Préstamos y devoluciones'),
+    ('devolucion_compra','Devolución de una compra','ingreso','Préstamos y devoluciones'),
+    ('devolucion_impuestos','Devolución de impuestos','ingreso','Préstamos y devoluciones'),
+    ('regalos_recibidos','Regalos y aportes recibidos','ingreso','Otros ingresos'),
+    ('subsidios','Subsidios y ayudas','ingreso','Otros ingresos'),
+    ('becas','Becas y auxilios educativos','ingreso','Otros ingresos'),
+    ('remesas','Remesas','ingreso','Otros ingresos'),
+    ('cashback','Cashback y recompensas','ingreso','Otros ingresos'),
+    ('venta_activos','Venta de bienes personales','ingreso','Otros ingresos'),
+    ('otros_ingresos','Otros ingresos','ingreso','Otros ingresos');
+
+INSERT OR IGNORE INTO categorias(id,nombre)
+SELECT propuesta.id,propuesta.nombre FROM catalogo_categorias_nuevo propuesta
+WHERE NOT EXISTS (
+    SELECT 1 FROM categorias existente WHERE existente.nombre=propuesta.nombre COLLATE NOCASE
+);
+
+INSERT OR IGNORE INTO categorias_clasificacion(categoria_id,codigo,tipo,grupo)
+SELECT COALESCE(
+    (SELECT id FROM categorias WHERE id=p.id),
+    (SELECT id FROM categorias WHERE nombre=p.nombre COLLATE NOCASE ORDER BY id LIMIT 1)
+),p.id,p.tipo,p.grupo FROM catalogo_categorias_nuevo p;
+
+DROP TABLE catalogo_categorias_nuevo;

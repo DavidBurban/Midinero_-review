@@ -1,4 +1,4 @@
-# Continuidad de Mi Dinero Review 1.7.23
+# Continuidad de Mi Dinero Review 1.7.24
 
 Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
 sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
@@ -10,7 +10,7 @@ datos financieros se guardan en el teléfono.
   Android 35 para compilar. La app funciona desde Android 10 (API 29).
 - Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
   SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
-- Review 1.7.23, código 46, paquete `co.registro.movimientos.prueba`. La
+- Review 1.7.24, código 47, paquete `co.registro.movimientos.prueba`. La
   configuración de Estable conserva 1.7.10, código 36 y paquete
   `co.registro.movimientos`. Son dos instalaciones independientes.
 - Para compilar Review sin firmar en Windows ejecutar
@@ -50,9 +50,9 @@ datos financieros se guardan en el teléfono.
 - Los cuatro temas usan el mismo SQLite. La preferencia `tema` se guarda en
   `experiencia`, junto con `recordar_modo_interfaz`. Si `tema` falta, se usa
   `modo_azul` para recuperar la selección anterior.
-- Review 1.7.23 migra a SQLite 17. La migración 014 añade etiquetas, la 015
+- Review 1.7.24 migra a SQLite 18. La migración 014 añade etiquetas, la 015
   incorpora recurrencias, la 016 añade presupuestos por periodo y la 017 añade
-  listas y sus vínculos a movimientos.
+  listas y sus vínculos a movimientos. La 018 amplía el catálogo de categorías.
   Los movimientos anteriores quedan en sus tablas originales. Los respaldos
   SQLite antiguos se previsualizan y migran.
 - Para mantener Estable y Review en el mismo teléfono, instalar los dos

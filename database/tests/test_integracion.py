@@ -44,6 +44,28 @@ class IntegracionEscritorio(unittest.TestCase):
             (id_, tipo, fecha, monto, origen, destino, "mercado", estado, transferencia, eliminado),
         )
 
+    def test_018_catalogo_amplia_sin_renombrar_ni_duplicar_categorias(self):
+        with sqlite3.connect(":memory:") as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            for archivo in MIGRACIONES[:17]:
+                aplicar(db, archivo)
+            db.execute("UPDATE categorias SET nombre='Mi sueldo' WHERE id='salario'")
+            db.execute("INSERT INTO categorias VALUES ('cat_usuario','adelanto de sueldo')")
+            db.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,estado,categoria_id)
+                         VALUES ('anterior','ingreso','2027-01-07',1,900000,'parcial','cat_usuario')""")
+            db.execute("INSERT INTO presupuestos VALUES ('mercado','2027-01',300000)")
+            antes = db.execute("SELECT * FROM movimientos").fetchall()
+            for _ in range(2):
+                aplicar(db, MIGRACIONES[17])
+            self.assertEqual(db.execute("SELECT * FROM movimientos").fetchall(), antes)
+            self.assertEqual(db.execute("SELECT nombre FROM categorias WHERE id='salario'").fetchone(), ("Mi sueldo",))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM categorias WHERE nombre='Adelanto de sueldo' COLLATE NOCASE").fetchone(), (1,))
+            self.assertEqual(db.execute("SELECT categoria_id,tipo FROM categorias_clasificacion WHERE codigo='adelanto_salario'").fetchone(),
+                             ("cat_usuario", "ingreso"))
+            self.assertEqual(db.execute("SELECT * FROM presupuestos").fetchall(), [('mercado', '2027-01', 300000)])
+            self.assertGreaterEqual(db.execute("SELECT COUNT(*) FROM categorias WHERE id IS NOT NULL").fetchone()[0], 80)
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_017_listas_no_duplican_ni_borran_movimientos(self):
         with sqlite3.connect(":memory:") as db:
             db.execute("PRAGMA foreign_keys=ON")

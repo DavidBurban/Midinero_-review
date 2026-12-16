@@ -776,14 +776,14 @@ public final class Inicio extends Activity {
     }
 
     private void editarPresupuesto(PeriodoPresupuesto periodo, LocalDate desde, Registro.Presupuesto anterior) {
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
+        ArrayList<Registro.Opcion> categorias = Registro.categorias(this, "gasto", anterior == null ? "" : anterior.categoriaId);
         if (categorias.isEmpty() && anterior == null) {
             avisoModal("Añade una categoría", "Necesitas una categoría para fijarle un límite.");
             return;
         }
         YearMonth mes = YearMonth.from(desde);
         LinearLayout ficha = campos();
-        Spinner categoria = anterior == null ? selector(ficha, "Categoría", categorias, 0) : null;
+        Spinner categoria = anterior == null ? selectorCategoria(ficha, "Categoría", categorias, 0) : null;
         if (anterior != null) texto(ficha, anterior.categoria, 17, cristal.tinta, true);
         EditText monto = campo(ficha, "Límite en pesos", anterior == null ? "" : valorEditable(anterior.base), true);
         boolean permiteSerie = esReview();
@@ -900,7 +900,7 @@ public final class Inicio extends Activity {
         categorias.add(0, new Registro.Opcion(null, "Sin sugerencia de categoría"));
         ArrayList<Registro.Opcion> cuentas = Registro.cuentas(this);
         cuentas.add(0, new Registro.Opcion(null, "Sin sugerencia de cuenta"));
-        Spinner categoria = selector(ficha, "Categoría", categorias,
+        Spinner categoria = selectorCategoria(ficha, "Categoría", categorias,
             indiceOpcion(categorias, anterior == null ? null : anterior.categoria));
         Spinner cuenta = selector(ficha, "Cuenta", cuentas, indiceOpcion(cuentas, anterior == null ? null : anterior.cuenta));
         AlertDialog.Builder formulario = new DialogoPrivado().setTitle("Sugerir datos desde el aviso")
@@ -971,11 +971,11 @@ public final class Inicio extends Activity {
         ArrayList<Registro.Opcion> cuentas = Registro.cuentas(this);
         cuentas.removeIf(c -> !c.moneda.equals(item.optString("moneda", CatalogoLocal.COP)));
         cuentas.add(0, new Registro.Opcion(null, "Elige una cuenta"));
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
+        ArrayList<Registro.Opcion> categorias = Registro.categorias(this, ingreso ? "ingreso" : "gasto", item.optString("categoriaId"));
         categorias.add(0, new Registro.Opcion(null, "Elige una categoría"));
         Spinner cuenta = selector(ficha, ingreso ? "Cuenta destino" : "Cuenta origen", cuentas,
             indiceOpcion(cuentas, item.optString(ingreso ? "cuentaDestinoId" : "cuentaOrigenId")));
-        Spinner categoria = selector(ficha, "Categoría", categorias, indiceOpcion(categorias, item.optString("categoriaId")));
+        Spinner categoria = selectorCategoria(ficha, "Categoría", categorias, indiceOpcion(categorias, item.optString("categoriaId")));
         String comercio = item.optString("comercio");
         if (!comercio.isEmpty()) texto(ficha, "Comercio · " + comercio, 15, cristal.tinta, true);
         if (Movimiento.plataforma(comercio)) {
@@ -1761,8 +1761,6 @@ public final class Inicio extends Activity {
         ArrayList<Registro.Opcion> cuentas = cuentasConFavoritas();
         cuentas.removeIf(c -> !moneda.equals(c.moneda));
         cuentas.add(0, new Registro.Opcion(null, "Sin asignar · Elegir cuenta"));
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
-        categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
         ArrayList<FormularioLote> formularios = new ArrayList<>();
         LinearLayout ficha = campos();
         int n = 0;
@@ -1778,7 +1776,8 @@ public final class Inicio extends Activity {
                 : selectorCuentaAsistente(tarjeta, "Cuenta de origen", cuentas, sugerencia.origen);
             Spinner a = lectura.tipo == AsistenteMonai.Tipo.GASTO ? null
                 : selectorCuentaAsistente(tarjeta, "Cuenta de destino", cuentas, sugerencia.destino);
-            Spinner categoria = selector(tarjeta, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
+            ArrayList<Registro.Opcion> categorias = categoriasConVacio(lectura.tipo.id, sugerencia.categoria, "Sin categoría");
+            Spinner categoria = selectorCategoria(tarjeta, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
             EditText motivo = campo(tarjeta, "Motivo", sugerencia.motivo, false);
             controlesFecha(tarjeta, fecha);
             formularios.add(new FormularioLote(lectura, de, a, categoria, motivo, fecha));
@@ -1871,8 +1870,7 @@ public final class Inicio extends Activity {
         cuentas.removeIf(c -> !moneda.equals(c.moneda));
         cuentas.add(0, new Registro.Opcion(null, "Sin asignar · Elegir cuenta"));
         Registro.Opcion externa = new Registro.Opcion(null, "Cuenta externa", moneda, false);
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
-        categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
+        ArrayList<Registro.Opcion> categorias = categoriasConVacio(lectura.tipo.id, sugerencia.categoria, "Sin categoría");
         LinearLayout ficha = campos();
         LinearLayout campos = tarjetaPagina(ficha, 12);
         campos.setBackground(cristal.superficieAsistente(false));
@@ -1888,14 +1886,19 @@ public final class Inicio extends Activity {
         LinearLayout bloqueDestino = campos();
         campos.addView(bloqueDestino);
         Spinner destino = selectorCuentaAsistente(bloqueDestino, "Cuenta de destino", cuentas, sugerencia.destino);
-        Spinner categoria = selector(campos, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
+        Spinner categoria = selectorCategoria(campos, "Categoría", categorias, indiceOpcion(categorias, sugerencia.categoria));
         texto(campos, "Motivo", 14, cristal.tinta, true);
         EditText motivo = campo(campos, "Escribe el motivo", sugerencia.motivo, false);
         controlesFecha(campos, borrador);
+        AsistenteMonai.Tipo[] tipoVisible = {lectura.tipo};
         Runnable mostrarCuentas = () -> {
             AsistenteMonai.Tipo elegido = (AsistenteMonai.Tipo) tipo.getSelectedItem();
             bloqueOrigen.setVisibility(elegido == AsistenteMonai.Tipo.INGRESO ? View.GONE : View.VISIBLE);
             bloqueDestino.setVisibility(elegido == AsistenteMonai.Tipo.GASTO ? View.GONE : View.VISIBLE);
+            if (elegido != tipoVisible[0]) {
+                tipoVisible[0] = elegido;
+                actualizarCategorias(categoria, elegido.id, elegido == lectura.tipo ? sugerencia.categoria : null);
+            }
         };
         tipo.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int i, long id) {
@@ -4150,9 +4153,15 @@ public final class Inicio extends Activity {
         EditText moneda = campo(ficha, "Moneda sin cuenta asignada", monedaInicial, false);
         alSeleccionar(cuenta, () -> moneda.setVisibility(cuenta.getSelectedItemPosition() == 0 ? View.VISIBLE : View.GONE));
 
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
-        categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
-        Spinner categoria = selector(ficha, "Categoría", categorias, indiceOpcion(categorias, categoriaInicial));
+        ArrayList<Registro.Opcion> categorias = categoriasConVacio(ingreso ? "ingreso" : "gasto", categoriaInicial, "Sin categoría");
+        Spinner categoria = selectorCategoria(ficha, "Categoría", categorias, indiceOpcion(categorias, categoriaInicial));
+        boolean[] ingresoActual = {ingreso};
+        alSeleccionar(tipo, () -> {
+            boolean elegida = tipo.getSelectedItemPosition() == 1;
+            if (elegida == ingresoActual[0]) return;
+            ingresoActual[0] = elegida;
+            actualizarCategorias(categoria, elegida ? "ingreso" : "gasto", elegida == ingreso ? categoriaInicial : null);
+        });
         Recurrencia.Frecuencia frecuenciaInicial = previa == null ? Recurrencia.Frecuencia.MENSUAL : previa.frecuencia;
         Spinner frecuencia = selector(ficha, "Frecuencia", Arrays.asList(Recurrencia.Frecuencia.values()), frecuenciaInicial.ordinal());
         Button fecha = accion("Próximo registro · " + primera[0], false, () -> {});
@@ -5273,7 +5282,7 @@ public final class Inicio extends Activity {
         ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
         if (categorias.isEmpty()) return;
         LinearLayout caja = campos();
-        Spinner selectorCat = selector(caja, "Categoría a editar", categorias, 0);
+        Spinner selectorCat = selectorCategoria(caja, "Categoría a editar", categorias, 0);
         EditText nuevoNombre = campo(caja, "Nuevo nombre", categorias.get(0).nombre, false);
         new DialogoPrivado().setTitle("Renombrar categoría")
             .setView(caja)
@@ -5404,7 +5413,6 @@ public final class Inicio extends Activity {
         LocalDate fecha = LocalDate.now(Registro.BOGOTA);
         long monto;
         int tipo;
-        int categoria;
         String origenId;
         String destinoId;
         String categoriaIdInicial = "";
@@ -5574,9 +5582,9 @@ public final class Inicio extends Activity {
         Spinner cuenta = selector(ficha, ingreso ? "¿A qué cuenta entra?" : "¿De qué cuenta sale?",
             cuentas, indiceOpcion(cuentas, sugerida));
         accesosFavoritos(ficha, cuenta, cuentas);
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
-        categorias.add(0, new Registro.Opcion(null, "Elige una categoría"));
-        Spinner categoria = selector(ficha, "Categoría", categorias, indiceOpcion(categorias, b.categoriaIdInicial));
+        ArrayList<Registro.Opcion> categorias = categoriasConVacio(b.tipoGuardado(),
+            b.idExistente == null ? null : b.categoriaIdInicial, "Elige una categoría");
+        Spinner categoria = selectorCategoria(ficha, "Categoría", categorias, indiceOpcion(categorias, b.categoriaIdInicial));
         recordarSeleccion(cuenta, id -> {
             if (ingreso) b.destinoId = id == null ? "" : id;
             else b.origenId = id == null ? "" : id;
@@ -5660,13 +5668,88 @@ public final class Inicio extends Activity {
         return caja;
     }
 
-    private <T> Spinner selector(LinearLayout caja, String etiqueta, java.util.List<T> opciones, int seleccion) {
+    private ArrayList<Registro.Opcion> categoriasConVacio(String tipo, String historica, String vacio) {
+        ArrayList<Registro.Opcion> opciones = Registro.categorias(this, tipo, historica);
+        opciones.add(0, new Registro.Opcion(null, vacio));
+        return opciones;
+    }
+
+    private void actualizarCategorias(Spinner selector, String tipo, String historica) {
+        Registro.Opcion actual = (Registro.Opcion) selector.getSelectedItem();
+        ArrayList<Registro.Opcion> opciones = categoriasConVacio(tipo, historica, "Sin categoría");
+        opcionesSelector(selector, opciones);
+        int posicion = indiceOpcion(opciones, actual == null ? null : actual.id);
+        selector.setSelection(posicion == 0 ? indiceOpcion(opciones, historica) : posicion);
+    }
+
+    private Spinner selectorCategoria(LinearLayout caja, String etiqueta, List<Registro.Opcion> opciones, int seleccion) {
+        Spinner spinner = esReview() ? new Spinner(this) {
+            @Override public boolean performClick() {
+                elegirCategoria(this);
+                return true;
+            }
+        } : new Spinner(this);
+        return prepararSelector(caja, etiqueta, opciones, seleccion, spinner);
+    }
+
+    private void elegirCategoria(Spinner selector) {
+        ArrayList<Registro.Opcion> todas = new ArrayList<>();
+        for (int i = 0; i < selector.getCount(); i++) todas.add((Registro.Opcion) selector.getItemAtPosition(i));
+        LinearLayout caja = campos();
+        EditText buscar = campo(caja, "Busca por nombre o grupo", "", false);
+        buscar.setSingleLine(true);
+
+        ListView lista = new ListView(this);
+        ArrayAdapter<Registro.Opcion> adaptador = new ArrayAdapter<Registro.Opcion>(this, android.R.layout.simple_list_item_1) {
+            @Override public View getView(int posicion, View vista, ViewGroup padre) {
+                Registro.Opcion opcion = getItem(posicion);
+                TextView fila = (TextView) super.getView(posicion, vista, padre);
+                fila.setText(opcion.grupo.isEmpty() ? opcion.nombre : opcion.nombre + " · " + opcion.grupo);
+                fila.setTextColor(cristal.tinta);
+                fila.setTextSize(15);
+                fila.setSingleLine(false);
+                return fila;
+            }
+        };
+        lista.setAdapter(adaptador);
+        int alto = Math.min(dp(420), getResources().getDisplayMetrics().heightPixels / 2);
+        caja.addView(lista, new LinearLayout.LayoutParams(-1, alto));
+        TextView vacio = texto(caja, "Sin categorías para esa búsqueda", 14, cristal.gris, false);
+        Runnable filtrar = () -> {
+            String consulta = Movimiento.normalizarAlias(buscar.getText().toString());
+            adaptador.setNotifyOnChange(false);
+            adaptador.clear();
+            for (Registro.Opcion opcion : todas) {
+                if (contienePalabras(Movimiento.normalizarAlias(opcion.nombre + " " + opcion.grupo), consulta)) adaptador.add(opcion);
+            }
+            adaptador.notifyDataSetChanged();
+            vacio.setVisibility(adaptador.isEmpty() ? View.VISIBLE : View.GONE);
+        };
+        buscar.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int i, int n, int d) {}
+            @Override public void onTextChanged(CharSequence t, int i, int a, int n) { filtrar.run(); }
+            @Override public void afterTextChanged(android.text.Editable t) {}
+        });
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Elegir categoría")
+            .setView(caja).setNegativeButton("Cerrar", null).show();
+        lista.setOnItemClickListener((padre, vista, posicion, id) -> {
+            selector.setSelection(todas.indexOf(adaptador.getItem(posicion)));
+            dialogo.dismiss();
+        });
+        dialogo.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        caja.setFocusableInTouchMode(true);
+        caja.requestFocus();
+        filtrar.run();
+    }
+
+    private <T> Spinner selector(LinearLayout caja, String etiqueta, List<T> opciones, int seleccion) {
+        return prepararSelector(caja, etiqueta, opciones, seleccion, new Spinner(this));
+    }
+
+    private <T> Spinner prepararSelector(LinearLayout caja, String etiqueta, List<T> opciones, int seleccion, Spinner spinner) {
         texto(caja, etiqueta, 14, cristal.tinta, true);
-        Spinner spinner = new Spinner(this);
         spinner.setContentDescription(etiqueta);
-        ArrayAdapter<T> adaptador = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, opciones);
-        adaptador.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adaptador);
+        opcionesSelector(spinner, opciones);
         spinner.setSelection(seleccion);
         caja.addView(spinner, new LinearLayout.LayoutParams(-1, dp(48)));
         return spinner;
@@ -5838,13 +5921,9 @@ public final class Inicio extends Activity {
 
     private void pasoMotivo(Borrador borrador, Registro.Opcion origen, Registro.Opcion destino) {
         LinearLayout caja = campos();
-        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
-        categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
-        if (!borrador.categoriaIdInicial.isEmpty()) {
-            borrador.categoria = indiceOpcion(categorias, borrador.categoriaIdInicial);
-            borrador.categoriaIdInicial = "";
-        }
-        Spinner categoria = selector(caja, "Categoría", categorias, borrador.categoria);
+        ArrayList<Registro.Opcion> categorias = categoriasConVacio(borrador.tipoGuardado(),
+            borrador.idExistente == null ? null : borrador.categoriaIdInicial, "Sin categoría");
+        Spinner categoria = selectorCategoria(caja, "Categoría", categorias, indiceOpcion(categorias, borrador.categoriaIdInicial));
         boolean recarga = consignacion(borrador, origen, destino);
         EditText motivo = campo(caja, recarga ? "Punto de recarga (opcional), ej. OXXO" : "Motivo del movimiento",
             borrador.motivo, false);
@@ -5884,7 +5963,8 @@ public final class Inicio extends Activity {
             borrador.referencia = referencia.getText().toString().trim();
             borrador.medio = medio.getSelectedItemPosition() == 0 ? "" : (String) medio.getSelectedItem();
             borrador.pendiente = pendiente.isChecked();
-            borrador.categoria = categoria.getSelectedItemPosition();
+            Registro.Opcion elegida = (Registro.Opcion) categoria.getSelectedItem();
+            borrador.categoriaIdInicial = elegida.id == null ? "" : elegida.id;
             borrador.comision = comision.getText().toString().trim();
             borrador.acumulado = acumulado.getText().toString().trim();
             borrador.demo = demo.isChecked();
@@ -5914,7 +5994,7 @@ public final class Inicio extends Activity {
                 acumulado.setError("Escribe el acumulado sin separador de miles");
                 return;
             }
-            revisar(borrador, origen, destino, categorias.get(borrador.categoria),
+            revisar(borrador, origen, destino, (Registro.Opcion) categoria.getSelectedItem(),
                 previo, comisionCent, moneda, dialogo);
         });
     }

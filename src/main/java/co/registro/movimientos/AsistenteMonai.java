@@ -47,7 +47,7 @@ public final class AsistenteMonai {
     private static final Pattern TRASLADO = Pattern.compile(
         "\\b(?:pase|pasa|transferi|transferiste|traslade|traslado|transferencia|retire|saque|consigne)\\b");
     private static final Pattern ENTRADA = Pattern.compile(
-        "\\b(?:me pagaron|me consignaron|recibi|recibiste|recibido|recibida|me entro|vendi|ingreso|abono recibido)\\b");
+        "\\b(?:me pagaron|me consignaron|recibi|recibiste|recibido|recibida|me entro|vendi|ingreso|abono recibido|me prestaron|me dieron un prestamo|me desembolsaron|me devolvieron|me adelantaron)\\b");
     private static final Pattern GASTO = Pattern.compile(
         "\\b(?:gaste|pague|pagaste|compre|compraste|me cobraron|retire|retiraste|gasto)\\b");
     private static final Pattern FALLIDO = Pattern.compile(
@@ -92,8 +92,11 @@ public final class AsistenteMonai {
         Amount importe = monto(limpia);
         if (importe == null) return null;
 
-        boolean entrada = ENTRADA.matcher(limpia).find();
         boolean traslado = TRASLADO.matcher(limpia).find();
+        String palabras = Movimiento.normalizarAlias(limpia);
+        boolean ingresoClaro = CategoriasFinancieras.sugerida(palabras, Tipo.INGRESO) != null;
+        boolean salidaClara = GASTO.matcher(limpia).find() || CategoriasFinancieras.sugerida(palabras, Tipo.GASTO) != null;
+        boolean entrada = ENTRADA.matcher(limpia).find() || ingresoClaro && !salidaClara && !traslado;
         if (traslado && limpia.matches("(?s).*\\b(?:saque|retire|consigne)\\b.*")
                 && !limpia.matches("(?s).*(?:\\b(?:a|hacia|para)\\s+|\\bdesde\\s+efectivo\\b).*")) {
             traslado = false;

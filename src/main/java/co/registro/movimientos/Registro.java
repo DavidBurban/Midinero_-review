@@ -32,16 +32,22 @@ final class Registro {
         final String nombre;
         final String moneda;
         final boolean efectivo;
+        final String grupo;
 
         Opcion(String id, String nombre) {
             this(id, nombre, CatalogoLocal.COP, false);
         }
 
         Opcion(String id, String nombre, String moneda, boolean efectivo) {
+            this(id, nombre, moneda, efectivo, "");
+        }
+
+        Opcion(String id, String nombre, String moneda, boolean efectivo, String grupo) {
             this.id = id;
             this.nombre = nombre;
             this.moneda = moneda;
             this.efectivo = efectivo;
+            this.grupo = grupo;
         }
 
         @Override public String toString() {
@@ -228,7 +234,26 @@ final class Registro {
     }
 
     static synchronized ArrayList<Opcion> categorias(Context contexto) {
-        return opciones(contexto, "SELECT id,nombre FROM categorias ORDER BY nombre");
+        return categorias(contexto, "", "");
+    }
+
+    static synchronized ArrayList<Opcion> categorias(Context contexto, String tipo, String elegida) {
+        String direccion = "ingreso".equals(tipo) || "gasto".equals(tipo) ? tipo : "";
+        String sql = "SELECT c.id,c.nombre,COALESCE(cc.grupo,'Personalizadas') FROM categorias c "
+            + "LEFT JOIN categorias_clasificacion cc ON cc.categoria_id=c.id "
+            + "WHERE ?='' OR cc.tipo IS NULL OR cc.tipo=? OR c.id=? ORDER BY c.nombre COLLATE NOCASE,c.id";
+        ArrayList<Opcion> resultado = new ArrayList<>();
+        try (Cursor c = db(contexto).rawQuery(sql, new String[]{direccion, direccion, elegida == null ? "" : elegida})) {
+            while (c.moveToNext()) resultado.add(new Opcion(c.getString(0), c.getString(1), CatalogoLocal.COP, false, c.getString(2)));
+        }
+        return resultado;
+    }
+
+    private static String categoriaCatalogo(SQLiteDatabase db, String codigo) {
+        if (codigo == null) return null;
+        try (Cursor c = db.rawQuery("SELECT categoria_id FROM categorias_clasificacion WHERE codigo=?", new String[]{codigo})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
     }
 
     static synchronized void crearCategoria(Context contexto, String nombre) {
@@ -806,8 +831,11 @@ final class Registro {
             valores.put("medio_legacy", movimiento.medio);
             valores.put("canal_legacy", canal);
             String comercio = textoAviso == null ? "" : Movimiento.comercio(textoAviso);
-            if (!movimiento.ingreso) {
-                String normal = textoAviso == null ? "" : Movimiento.normalizarAlias(textoAviso);
+            String normal = textoAviso == null ? "" : Movimiento.normalizarAlias(textoAviso);
+            String categoriaFinanciera = categoriaCatalogo(db, CategoriasFinancieras.sugerida(normal,
+                movimiento.ingreso ? AsistenteMonai.Tipo.INGRESO : AsistenteMonai.Tipo.GASTO));
+            if (categoriaFinanciera != null) valores.put("categoria_id", categoriaFinanciera);
+            else if (!movimiento.ingreso) {
                 if (Movimiento.coincideAlias(normal, "cuota de manejo")
                         || Movimiento.coincideAlias(normal, "comision por retiro")
                         || Movimiento.coincideAlias(normal, "comision bancaria")) {
@@ -1600,7 +1628,9 @@ final class Registro {
             if (!coincideReglaAviso(normal, menciones, alias.palabra)) continue;
             if (salida.categoria == null) salida.categoria = alias.categoria;
         }
-        if (salida.categoria == null) salida.categoria = categoriaEnFrase(contexto, normal);
+        if (salida.categoria == null) salida.categoria = categoriaCatalogo(db(contexto),
+            CategoriasFinancieras.sugerida(normal, orden.tipo));
+        if (salida.categoria == null) salida.categoria = categoriaEnFrase(contexto, normal, orden.tipo.id);
         if (salida.categoria == null) salida.categoria = categoriaHistorica(contexto, orden.tipo.id,
             Movimiento.normalizarAlias(salida.motivo), comercio, moneda);
         if (salida.categoria == null) salida.categoria = categoriaPorPalabras(normal, orden.tipo);
@@ -1660,9 +1690,13 @@ final class Registro {
     }
 
     static synchronized String categoriaEnFrase(Context contexto, String texto) {
+        return categoriaEnFrase(contexto, texto, "");
+    }
+
+    private static String categoriaEnFrase(Context contexto, String texto, String tipo) {
         String encontrada = null;
         int longitud = 0;
-        for (Opcion opcion : categorias(contexto)) {
+        for (Opcion opcion : categorias(contexto, tipo, "")) {
             String nombre = Movimiento.normalizarAlias(opcion.nombre);
             if (nombre.length() > longitud && Movimiento.coincideAlias(texto, nombre)) {
                 encontrada = opcion.id;
