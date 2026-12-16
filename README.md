@@ -1,8 +1,8 @@
 # Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.24 usa
-SQLite 18 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
+`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.25 usa
+SQLite 19 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
 distribuida usa SQLite 13.
 Estable migra desde SQLite 4 y Review desde SQLite 12. En una primera
 apertura desde 0.7.1 se importa el registro anterior una sola vez.
@@ -105,11 +105,14 @@ Mi Dinero usa `co.registro.movimientos`. Mi Dinero Review conserva
 `co.registro.movimientos.prueba` para actualizar la edición de prueba ya
 instalada. Android mantiene una base, configuración y permisos por paquete.
 
-En **Ajustes → Actualizaciones**, puedes activar la comprobación silenciosa al
-abrir la app, como máximo cada seis horas cuando Android detecta conexión.
-Cada edición comprueba el canal y el paquete. Review permite consultar el
-canal Estable. Las operaciones financieras, la lectura local de recibos y
-los respaldos funcionan sin conexión.
+En Review 1.7.25 se elige si usar la app con internet en la primera apertura.
+La elección se cambia en **Ajustes → Conexión y actualizaciones**. Con conexión,
+la app busca versiones al abrir, como máximo cada seis horas, y consulta la UVT
+oficial una vez al día. También puedes pulsar **Buscar ahora**. Sin conexión,
+se suspenden ambas consultas automáticas. Los datos financieros, el registro,
+la lectura local de recibos y la creación de respaldos siguen disponibles en
+ambos modos. La elección de conexión de Review es independiente de Estable.
+En Estable se conserva **Ajustes → Actualizaciones**.
 
 Publica el APK de cada edición con su firma histórica y después el JSON
 correspondiente en el canal HTTPS público. Para actualizar Estable sobre
@@ -121,7 +124,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.24 | 47 |
+| Review | `co.registro.movimientos.prueba` | 1.7.25 | 48 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -155,6 +158,7 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.22 Review | Listas locales de movimientos con totales por moneda y CSV propio. |
 | 1.7.23 Review | Configuración inicial, consentimiento para detectar avisos y dictado local opcional. |
 | 1.7.24 Review | Catálogo de categorías por tipo de movimiento, grupos y búsqueda. |
+| 1.7.25 Review | Selección de conexión, consulta de versiones y UVT oficial por vigencia. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
@@ -192,21 +196,21 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.24 en GitHub
+## Publicar Review 1.7.25 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.24` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.24** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.24-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+2. Usa la etiqueta `v1.7.25` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.25** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.25-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.24
-debe mostrar compilación 47 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.25
+debe mostrar compilación 48 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 
-Desde Review 1.7.23, **Ajustes → Actualizaciones** abre el canal en el
-navegador cuando el usuario lo elige. Review 1.7.23 funciona sin el permiso
-de Internet. El canal de distribución sigue separado del código fuente.
+Los avisos automáticos de nuevas versiones requieren que el índice de Review
+esté disponible públicamente por HTTPS. La consulta de la UVT usa la DIAN
+directamente y funciona de forma independiente.
 [Repositorio de distribución](https://github.com/DavidBurban/MiDinero-actualizaciones)
 En el workflow de GitHub selecciona el canal que vas a publicar. El flujo
 verifica los metadatos y la firma del APK y comprueba la descarga pública antes
@@ -502,8 +506,15 @@ menú de acceso a notificaciones de Android. Los avisos de entidades con
 cuentas activas se guardan como sugerencias por revisar. El control está en
 **Ajustes → Detección de avisos bancarios**.
 
-Review no solicita acceso a Internet. Los datos quedan en el teléfono y la
-persona elige cuándo guardar o compartir un respaldo o un archivo exportado.
+La conexión en Review es opcional. Se usa para consultar el índice de
+versiones y la UVT publicada. Los datos financieros quedan en el teléfono.
+La persona elige cuándo guardar o compartir un respaldo o archivo exportado.
+
+La actualización de UVT comprueba que el artículo del Normograma y la
+resolución enlazada coincidan en valor y año. Solo se incorporan vigencias
+del año en curso o el siguiente. El valor configurado manualmente tiene
+prioridad y los registros fiscales históricos conservan sus cálculos.
+[Normograma de la DIAN](https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0227_2025.htm#1.2.1)
 
 
 ## Categorías por entrada y salida

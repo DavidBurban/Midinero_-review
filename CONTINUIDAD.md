@@ -1,4 +1,4 @@
-# Continuidad de Mi Dinero Review 1.7.24
+# Continuidad de Mi Dinero Review 1.7.25
 
 Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
 sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
@@ -10,7 +10,7 @@ datos financieros se guardan en el teléfono.
   Android 35 para compilar. La app funciona desde Android 10 (API 29).
 - Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
   SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
-- Review 1.7.24, código 47, paquete `co.registro.movimientos.prueba`. La
+- Review 1.7.25, código 48, paquete `co.registro.movimientos.prueba`. La
   configuración de Estable conserva 1.7.10, código 36 y paquete
   `co.registro.movimientos`. Son dos instalaciones independientes.
 - Para compilar Review sin firmar en Windows ejecutar
@@ -21,8 +21,8 @@ datos financieros se guardan en el teléfono.
   existente. La clave privada queda fuera del repositorio y del ZIP. La huella
   esperada de Review está en `.github/workflows/android.yml`.
 - El índice de distribución de Review está en `distribucion/review.json`.
-  **Ajustes → Actualizaciones** abre el canal en el navegador cuando la
-  persona lo pide. Review se distribuye sin el permiso de Internet.
+  **Ajustes → Conexión y actualizaciones** permite cambiar la elección inicial.
+  Sin una elección explícita, las consultas de red están desactivadas.
 
 ## Código y flujos
 
@@ -38,7 +38,7 @@ datos financieros se guardan en el teléfono.
 | `Avisos.java`, `ConsentimientoAvisos.java`, `Movimiento.java` | Lectura por consentimiento, filtro por entidades activas y análisis de avisos. |
 | `CatalogoLocal.java`, `PoliticaCuentas.java`, `fiscal/CalculadoraGmf.java` | Entidades, naturalezas de cuenta, vigencias, UVT y estimación del 4×1000. |
 | `Respaldo.java`, `RespaldoSemanal.java`, `ImportacionCsv.java` | Respaldos, exportaciones y entrada de movimientos desde CSV. |
-| `Actualizaciones.java`, `distribucion/` | Actualizaciones por canal. Review abre el canal mediante el navegador. El registro y el asistente operan localmente. |
+| `Actualizaciones.java`, `UvtDian.java`, `distribucion/` | Consultas HTTPS opcionales para versiones y UVT, con límites de frecuencia y verificación de publicación oficial. El registro y el asistente operan localmente. |
 | `PARIDAD-MONAI.md` | Funciones verificables de la referencia, equivalencias en Mi Dinero y brechas. |
 | `CHANGELOG.md` | Historial de versiones. |
 
@@ -50,10 +50,11 @@ datos financieros se guardan en el teléfono.
 - Los cuatro temas usan el mismo SQLite. La preferencia `tema` se guarda en
   `experiencia`, junto con `recordar_modo_interfaz`. Si `tema` falta, se usa
   `modo_azul` para recuperar la selección anterior.
-- Review 1.7.24 migra a SQLite 18. La migración 014 añade etiquetas, la 015
+- Review 1.7.25 migra a SQLite 19. La migración 014 añade etiquetas, la 015
   incorpora recurrencias, la 016 añade presupuestos por periodo y la 017 añade
   listas y sus vínculos a movimientos. La 018 amplía el catálogo de categorías.
-  Los movimientos anteriores quedan en sus tablas originales. Los respaldos
+  La 019 añade `uvt_dian_local` para conservar las resoluciones oficiales
+  consultadas. Los movimientos anteriores quedan en sus tablas originales. Los respaldos
   SQLite antiguos se previsualizan y migran.
 - Para mantener Estable y Review en el mismo teléfono, instalar los dos
   paquetes. Para trasladar los movimientos de la referencia, usar un CSV

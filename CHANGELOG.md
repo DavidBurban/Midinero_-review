@@ -1,5 +1,26 @@
 # Historial de Mi Dinero
 
+## Review 1.7.25 · código 48
+
+### Añadido
+
+- Elección de uso con conexión o sin conexión al abrir Review y en Ajustes.
+- Con conexión, búsqueda de versiones nuevas y consulta de la UVT oficial.
+  **Buscar ahora** comprueba ambas fuentes a petición de la persona.
+
+### Modificado / Mejorado
+
+- SQLite 19 incorpora una tabla para las UVT oficiales consultadas. La
+  comprobación conserva las vigencias cerradas, los cálculos históricos
+  y la prioridad de los valores configurados manualmente.
+- El canal de versiones y la DIAN se consultan por separado. Si falla una
+  consulta, la otra puede completarse y el registro sigue disponible.
+
+### Eliminado / Reemplazado
+
+- La opción de abrir el canal desde Ajustes se reemplaza por un control
+  de conexión. En modo sin conexión quedan desactivadas las consultas.
+
 ## Review 1.7.24 · código 47
 
 ### Añadido

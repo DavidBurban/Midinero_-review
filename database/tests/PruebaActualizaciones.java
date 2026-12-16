@@ -12,12 +12,12 @@ public final class PruebaActualizaciones {
         Actualizaciones.Version promocion = Actualizaciones.leer(estable, "estable", paqueteEstable, 16);
         if (promocion.codigo != 36 || !"1.7.10".equals(promocion.nombre)) throw new AssertionError();
         Actualizaciones.Version preview = Actualizaciones.leer(review, "review", paqueteReview, 41);
-        if (preview.codigo != 47 || !"1.7.24".equals(preview.nombre)) throw new AssertionError();
+        if (preview.codigo != 48 || !"1.7.25".equals(preview.nombre)) throw new AssertionError();
         Actualizaciones.Version desdeCompilacionInterna =
             Actualizaciones.leer(review, "review", paqueteReview, 19);
         if (desdeCompilacionInterna == null || desdeCompilacionInterna.codigo != preview.codigo)
             throw new AssertionError();
-        if (Actualizaciones.leer(review, "review", paqueteReview, 47) != null) throw new AssertionError();
+        if (Actualizaciones.leer(review, "review", paqueteReview, 48) != null) throw new AssertionError();
         if (Actualizaciones.leer(estable, "estable", paqueteEstable, 36) != null) throw new AssertionError();
         rechazar(estable, "review", paqueteReview);
         rechazar(review, "estable", paqueteEstable);

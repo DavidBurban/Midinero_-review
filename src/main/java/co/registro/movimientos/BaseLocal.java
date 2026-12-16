@@ -15,7 +15,7 @@ final class BaseLocal extends SQLiteOpenHelper {
         "005_v15_presupuestos_reglas.sql", "006_catalogo_monedas_gmf.sql",
         "007_cuentas_rapidas.sql", "008_gestion_cuentas.sql", "009_naturaleza_cuentas_gmf.sql",
         "010_entidades_perfil_gmf.sql", "011_alcancias.sql", "012_uvt_2027.sql", "013_titularidad_gmf.sql", "014_etiquetas.sql", "015_recurrencias.sql", "016_periodos_presupuesto.sql", "017_listas_movimientos.sql",
-        "018_catalogo_categorias.sql"
+        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql"
     };
     static final int VERSION = MIGRACIONES.length;
     static final int APPLICATION_ID = 0x4D4D3038;

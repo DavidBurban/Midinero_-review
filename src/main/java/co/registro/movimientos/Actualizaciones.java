@@ -14,15 +14,146 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 
 final class Actualizaciones {
     private static final String ESTABLE = "co.registro.movimientos";
 
+    private static final String CONEXION = "modo_conexion";
+    private static ConsultaReview consultaEnCurso;
+    private static long revisionConexion;
+
     private Actualizaciones() {}
+
+    static boolean decidida(Context contexto) {
+        return datos(contexto).contains(CONEXION);
+    }
+
+    static boolean conectada(Context contexto) {
+        return datos(contexto).getBoolean(CONEXION, false);
+    }
+
+    static synchronized void elegirConexion(Context contexto, boolean activar) {
+        SharedPreferences opciones = datos(contexto);
+        if (activar != conectada(contexto)) revisionConexion++;
+        SharedPreferences.Editor cambio = opciones.edit().putBoolean(CONEXION, activar);
+        if (activar && !conectada(contexto)) cambio.remove("ultima_apertura").remove("ultima_uvt");
+        cambio.apply();
+        if (!activar && consultaEnCurso != null) {
+            consultaEnCurso.cancelar();
+            consultaEnCurso = null;
+        }
+    }
+
+    static boolean redDisponible(Context contexto) {
+        if (contexto.checkSelfPermission(android.Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED)
+            return false;
+        ConnectivityManager red = contexto.getSystemService(ConnectivityManager.class);
+        Network activa = red == null ? null : red.getActiveNetwork();
+        NetworkCapabilities capacidades = activa == null ? null : red.getNetworkCapabilities(activa);
+        return capacidades != null && capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+
+    static final class ConsultaReview {
+        private HttpsURLConnection conexion;
+        private boolean cancelada;
+
+        synchronized void iniciar(HttpsURLConnection nueva) throws IOException {
+            if (cancelada) throw new IOException("Consulta cancelada.");
+            conexion = nueva;
+        }
+
+        synchronized void terminar(HttpsURLConnection anterior) {
+            if (conexion == anterior) conexion = null;
+        }
+
+        void cancelar() {
+            HttpsURLConnection anterior;
+            synchronized (this) {
+                cancelada = true;
+                anterior = conexion;
+                conexion = null;
+            }
+            if (anterior != null) new Thread(anterior::disconnect, "MiDinero-cancelar-consulta").start();
+        }
+    }
+
+    static final class ResultadoReview {
+        Version version;
+        boolean errorVersion;
+        boolean errorUvt;
+        long revision;
+        UvtDian.Valor uvt;
+        boolean cambioUvt;
+    }
+
+    static synchronized boolean vigente(Context contexto, ResultadoReview resultado) {
+        return conectada(contexto) && resultado.revision == revisionConexion;
+    }
+
+    static synchronized boolean comprobarReview(Context contexto, boolean manual, Consumer<ResultadoReview> informar) {
+        Context app = contexto.getApplicationContext();
+        if (!app.getPackageName().endsWith(".prueba") || !conectada(app) || consultaEnCurso != null || !redDisponible(app))
+            return false;
+        SharedPreferences opciones = datos(app);
+        long ahora = System.currentTimeMillis();
+        long ultimaUvt = opciones.getLong("ultima_uvt", 0);
+        boolean consultarVersion = manual || venceConsulta(ahora, opciones.getLong("ultima_apertura", 0));
+        boolean consultarUvt = manual || ultimaUvt <= 0 || ahora < ultimaUvt || ahora - ultimaUvt >= TimeUnit.DAYS.toMillis(1);
+        if (!consultarVersion && !consultarUvt) return false;
+        SharedPreferences.Editor intento = opciones.edit();
+        if (consultarVersion) intento.putLong("ultima_apertura", ahora);
+        if (consultarUvt) intento.putLong("ultima_uvt", ahora);
+        intento.apply();
+        ConsultaReview consulta = new ConsultaReview();
+        consultaEnCurso = consulta;
+        String canal = canal(app);
+        String fuente = fuente(app);
+        long revision = revisionConexion;
+        new Thread(() -> {
+            ResultadoReview resultado = new ResultadoReview();
+            resultado.revision = revision;
+            try {
+                if (consultarVersion) {
+                    try {
+                        resultado.version = consultar(app, fuente, canal, consulta);
+                    } catch (Exception error) {
+                        resultado.errorVersion = true;
+                    }
+                }
+                if (consultarUvt) {
+                    try {
+                        resultado.uvt = UvtDian.consultar(consulta);
+                    } catch (Exception error) {
+                        resultado.errorUvt = true;
+                    }
+                }
+                synchronized (Actualizaciones.class) {
+                    if (consultaEnCurso != consulta || !conectada(app)) return;
+                    if (resultado.version != null && (!canal.equals(canal(app)) || !fuente.equals(fuente(app))
+                            || opciones.getLong("saltar_" + canal, 0) == resultado.version.codigo)) resultado.version = null;
+                    if (resultado.uvt != null) {
+                        try {
+                            resultado.cambioUvt = UvtDian.guardar(app, resultado.uvt, LocalDate.now(Registro.BOGOTA));
+                        } catch (RuntimeException error) {
+                            resultado.errorUvt = true;
+                        }
+                    }
+                }
+            } finally {
+                synchronized (Actualizaciones.class) {
+                    if (consultaEnCurso == consulta) consultaEnCurso = null;
+                }
+            }
+            informar.accept(resultado);
+        }, "MiDinero-consultas-conexion").start();
+        return true;
+    }
 
     static SharedPreferences datos(Context contexto) {
         return contexto.getSharedPreferences("actualizaciones", Context.MODE_PRIVATE);
@@ -46,22 +177,18 @@ final class Actualizaciones {
 
     static synchronized void comprobarAlAbrir(Context contexto, Consumer<Version> disponible) {
         Context app = contexto.getApplicationContext();
-        if (app.checkSelfPermission(android.Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED) return;
+        if (!ESTABLE.equals(app.getPackageName()) || !redDisponible(app)) return;
         SharedPreferences opciones = datos(app);
         if (!opciones.getBoolean("consultar_auto", false)) return;
         String origen = fuente(app);
         String canal = canal(app);
         if (origen.isEmpty()) return;
-        ConnectivityManager red = app.getSystemService(ConnectivityManager.class);
-        Network activa = red == null ? null : red.getActiveNetwork();
-        NetworkCapabilities capacidades = activa == null ? null : red.getNetworkCapabilities(activa);
-        if (capacidades == null || !capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
         long ahora = System.currentTimeMillis();
         if (!venceConsulta(ahora, opciones.getLong("ultima_apertura", 0L))) return;
         opciones.edit().putLong("ultima_apertura", ahora).apply();
         new Thread(() -> {
             try {
-                Version version = consultar(app, origen, canal);
+                Version version = consultar(app, origen, canal, null);
                 if (version != null && opciones.getBoolean("consultar_auto", false) && origen.equals(fuente(app))
                         && canal.equals(canal(app)) && opciones.getLong("saltar_" + canal, 0) != version.codigo) {
                     disponible.accept(version);
@@ -115,7 +242,7 @@ final class Actualizaciones {
         return new Version(codigo, nombre, https(datos.getString("pagina")), canal, paquete);
     }
 
-    private static Version consultar(Context contexto, String fuente, String canal) throws Exception {
+    private static Version consultar(Context contexto, String fuente, String canal, ConsultaReview consulta) throws Exception {
         String paquete = "estable".equals(canal) ? ESTABLE : contexto.getPackageName();
         long instalada = 0L;
         try {
@@ -123,23 +250,37 @@ final class Actualizaciones {
         } catch (PackageManager.NameNotFoundException ignorado) {
             // Estable puede ofrecerse como instalación independiente desde Review.
         }
+        String json = leerHttps(fuente, "application/json", 65536, consulta, null);
+        return leer(json, canal, paquete, instalada);
+    }
+
+    static String leerHttps(String fuente, String tipo, int limite, ConsultaReview consulta,
+            Predicate<String> completo) throws IOException {
         HttpsURLConnection conexion = (HttpsURLConnection) https(fuente).toURL().openConnection();
         conexion.setConnectTimeout(10000);
         conexion.setReadTimeout(10000);
         conexion.setInstanceFollowRedirects(false);
-        conexion.setRequestProperty("Accept", "application/json");
+        conexion.setRequestProperty("Accept", tipo);
         try {
-            if (conexion.getResponseCode() != 200) return null;
+            if (consulta != null) consulta.iniciar(conexion);
+            if (conexion.getResponseCode() != 200) throw new IOException("Fuente HTTPS no disponible.");
             try (InputStream entrada = conexion.getInputStream();
                  ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[4096];
+                byte[] buffer = new byte[8192];
+                int revisarEn = 16384;
                 for (int n; (n = entrada.read(buffer)) != -1;) {
-                    if (Thread.currentThread().isInterrupted() || bytes.size() + n > 65536) return null;
+                    if (bytes.size() + n > limite) throw new IOException("Fuente HTTPS demasiado extensa.");
                     bytes.write(buffer, 0, n);
+                    if (completo != null && bytes.size() >= revisarEn) {
+                        String parcial = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+                        if (completo.test(parcial)) return parcial;
+                        revisarEn = bytes.size() + 16384;
+                    }
                 }
-                return leer(new String(bytes.toByteArray(), StandardCharsets.UTF_8), canal, paquete, instalada);
+                return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
             }
         } finally {
+            if (consulta != null) consulta.terminar(conexion);
             conexion.disconnect();
         }
     }

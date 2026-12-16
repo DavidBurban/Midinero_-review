@@ -89,6 +89,7 @@ public final class Inicio extends Activity {
     private View lienzoVisible;
     private AlertDialog selectorExperiencia;
     private AlertDialog configuracionInicial;
+    private AlertDialog selectorConexion;
     private ListView listaDirectorio;
     private String consultaDirectorio = "";
     private int posicionDirectorio;
@@ -186,7 +187,8 @@ public final class Inicio extends Activity {
         aplicarPrivacidad();
         registrarAtajos();
         atenderEntrada();
-        if (estado == null || esReview() && !Registro.etapaInicio(this).isEmpty()) selectorAlAbrir(getIntent());
+        if (estado == null || esReview() && (!Registro.etapaInicio(this).isEmpty() || !Actualizaciones.decidida(this)))
+            selectorAlAbrir(getIntent());
     }
 
     private void crearPortada() {
@@ -213,7 +215,8 @@ public final class Inicio extends Activity {
         cristal.halos(lienzoVisible, true);
         WidgetsFinanzas.actualizar(this);
         RecurrenciasAutomaticas.revisar(this);
-        Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
+        if (esReview()) revisarConexion(false);
+        else Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
             actualizacionPendiente = version;
             mostrarActualizacionPendiente();
         }));
@@ -553,6 +556,7 @@ public final class Inicio extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_LECTURA_AVISOS) {
             if (paginaActual == Pagina.AJUSTES) ajustes();
+            if (esReview() && !Actualizaciones.decidida(this) && Registro.etapaInicio(this).isEmpty()) continuarInicio();
             return;
         }
         if (resultCode != RESULT_OK || data == null) return;
@@ -2181,7 +2185,15 @@ public final class Inicio extends Activity {
         if (!Intent.ACTION_MAIN.equals(intento.getAction()) || !intento.hasCategory(Intent.CATEGORY_LAUNCHER)) return;
         getWindow().getDecorView().post(() -> {
             if (isFinishing() || isDestroyed() || configurarPrimeraApertura()) return;
-            if (!experiencia().getBoolean("recordar_modo_interfaz", false)) mostrarSelectorExperiencia();
+            continuarInicio();
+        });
+    }
+
+    private void continuarInicio() {
+        getWindow().getDecorView().post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (esReview() && !Actualizaciones.decidida(this)) preguntarConexion(true);
+            else if (!experiencia().getBoolean("recordar_modo_interfaz", false)) mostrarSelectorExperiencia();
         });
     }
 
@@ -4522,7 +4534,9 @@ public final class Inicio extends Activity {
 
         LinearLayout acerca = grupoAjustes(ficha, "Sobre Mi Dinero");
         enlaceAjustes(acerca, "Detalles de la app", null, this::detalles);
-        enlaceAjustes(acerca, "Actualizaciones", null, this::opcionesActualizaciones);
+        enlaceAjustes(acerca, esReview() ? "Conexión y actualizaciones" : "Actualizaciones",
+            esReview() ? (Actualizaciones.conectada(this) ? "Con conexión" : "Sin conexión") : null,
+            this::opcionesActualizaciones);
         String tituloApoyo = getString(R.string.llave_apoyo_breb).isEmpty() ? "Apoyar el proyecto" : "Apoya este proyecto";
         enlaceAjustes(acerca, tituloApoyo, null, this::apoyarProyecto);
         mostrarPagina(Pagina.AJUSTES, "", "Ajustes", ficha);
@@ -4552,19 +4566,66 @@ public final class Inicio extends Activity {
             }).show();
     }
 
+    private void preguntarConexion(boolean inicio) {
+        if (selectorConexion != null && selectorConexion.isShowing()) return;
+        selectorConexion = new DialogoPrivado().setTitle("¿Quieres usar Mi Dinero con internet?")
+            .setMessage("Con conexión, Mi Dinero puede avisarte de nuevas funciones y correcciones, y consultar el valor oficial de la UVT.\n\n"
+                + "Sin conexión, todo el registro sigue funcionando. No recibirás avisos automáticos de nuevas versiones y la UVT quedará en el valor guardado o en el que ingreses en Ajustes.\n\n"
+                + "Tus cuentas y movimientos se guardan en este teléfono en ambos modos.")
+            .setCancelable(!inicio)
+            .setNegativeButton("Usar sin conexión", (d, w) -> elegirConexion(false))
+            .setPositiveButton("Usar con conexión", (d, w) -> elegirConexion(true))
+            .setOnDismissListener(d -> {
+                selectorConexion = null;
+                if (inicio && Actualizaciones.decidida(this)) continuarInicio();
+            }).show();
+    }
+
+    private void elegirConexion(boolean conectar) {
+        Actualizaciones.elegirConexion(this, conectar);
+        if (conectar) revisarConexion(false);
+        else actualizacionPendiente = null;
+        if (paginaActual == Pagina.AJUSTES) ajustes();
+    }
+
+    private void revisarConexion(boolean manual) {
+        if (manual && !Actualizaciones.redDisponible(this)) {
+            avisoModal("Sin conexión", "Cuando tengas internet podrás buscar cambios. Tu registro sigue disponible.");
+            return;
+        }
+        boolean iniciada = Actualizaciones.comprobarReview(this, manual, resultado -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !Actualizaciones.vigente(this, resultado)) return;
+            if (resultado.cambioUvt && paginaActual == Pagina.AJUSTES) ajustes();
+            if (manual) {
+                String version = resultado.errorVersion ? "El canal de versiones no está disponible en este momento."
+                    : resultado.version == null ? "No se encontró una versión nueva." : "Hay una versión nueva.";
+                String fiscal = resultado.errorUvt ? "No se pudo comprobar la UVT oficial. Se conserva el valor guardado."
+                    : resultado.uvt == null ? "" : "La DIAN publica " + dinero(BigDecimal.valueOf(resultado.uvt.pesos))
+                        + " para " + resultado.uvt.anio + ". Se respetan los valores que hayas configurado manualmente.";
+                if (resultado.version == null) avisoModal("Resultado de la búsqueda", version + "\n\n" + fiscal);
+                else if (!fiscal.isEmpty()) android.widget.Toast.makeText(this, fiscal, android.widget.Toast.LENGTH_LONG).show();
+            }
+            if (resultado.version != null) {
+                actualizacionPendiente = resultado.version;
+                mostrarActualizacionPendiente();
+            }
+        }));
+        if (manual) android.widget.Toast.makeText(this,
+            iniciada ? "Buscando versiones y valores de la UVT…" : "Ya hay una búsqueda en curso.",
+            android.widget.Toast.LENGTH_SHORT).show();
+    }
+
     private void opcionesActualizaciones() {
         if (esReview()) {
-            new DialogoPrivado().setTitle("Actualizaciones")
-                .setMessage("Mi Dinero funciona sin internet. Si quieres consultar nuevas versiones, abre el canal desde tu navegador.")
-                .setNegativeButton("Cerrar", null).setPositiveButton("Abrir canal", (d, w) -> {
-                    Intent abrir = new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/DavidBurban/MiDinero-actualizaciones/releases"));
-                    try {
-                        startActivity(abrir);
-                    } catch (android.content.ActivityNotFoundException sinNavegador) {
-                        avisoModal("Navegador no disponible", "Puedes consultar el canal desde otro dispositivo.");
-                    }
-                }).show();
+            boolean conectada = Actualizaciones.conectada(this);
+            AlertDialog.Builder opciones = new DialogoPrivado().setTitle("Conexión y actualizaciones")
+                .setMessage(conectada
+                    ? "Modo con conexión. Mi Dinero busca versiones al abrir y consulta la UVT oficial. Tus datos financieros se guardan en el teléfono."
+                    : "Modo sin conexión. Tus datos y la UVT guardada siguen disponibles. Los avisos de nuevas versiones y la actualización automática de la UVT están desactivados.")
+                .setNegativeButton("Cerrar", null)
+                .setNeutralButton("Cambiar modo", (d, w) -> preguntarConexion(false));
+            if (conectada) opciones.setPositiveButton("Buscar ahora", (d, w) -> revisarConexion(true));
+            opciones.show();
             return;
         }
         android.content.SharedPreferences datos = Actualizaciones.datos(this);
@@ -4622,8 +4683,9 @@ public final class Inicio extends Activity {
         if (actualizacionPendiente == null || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
         Actualizaciones.Version version = actualizacionPendiente;
         actualizacionPendiente = null;
-        if (Actualizaciones.datos(this).getBoolean("consultar_auto", false)
-                && Actualizaciones.canal(this).equals(version.canal)) mostrarActualizacion(version);
+        boolean activas = esReview() ? Actualizaciones.conectada(this)
+            : Actualizaciones.datos(this).getBoolean("consultar_auto", false);
+        if (activas && Actualizaciones.canal(this).equals(version.canal)) mostrarActualizacion(version);
     }
 
     private void mostrarActualizacion(Actualizaciones.Version version) {
@@ -4658,7 +4720,8 @@ public final class Inicio extends Activity {
                         datos.edit().putBoolean("solo_estables", true).remove("ultima_apertura").apply();
                         break;
                     default:
-                        datos.edit().putBoolean("consultar_auto", false).apply();
+                        if (esReview()) elegirConexion(false);
+                        else datos.edit().putBoolean("consultar_auto", false).apply();
                 }
             });
         }
@@ -5318,7 +5381,7 @@ public final class Inicio extends Activity {
             android.util.Log.w("MisMovimientos", "No se pudo leer la versión", error);
         }
         texto(informacion, esReview()
-            ? "Funciona sin internet. Tus datos se guardan en este teléfono. Tú eliges si quieres exportarlos o compartirlos."
+            ? "Funciona con o sin internet. Tus datos se guardan en este teléfono. Tú eliges si quieres exportarlos o compartirlos."
             : "Registro personal de ingresos y gastos. Los movimientos se guardan localmente en tu teléfono.",
             15, cristal.gris, false);
         mostrarPagina(Pagina.APP, "", "Detalles de la app", ficha);
@@ -5333,12 +5396,15 @@ public final class Inicio extends Activity {
                 if (primeraVez) {
                     ConsentimientoAvisos.guardar(this, false);
                     Registro.etapaInicio(this, "");
+                    continuarInicio();
                 }
             })
             .setPositiveButton("Permitir detección", (d, w) -> {
                 ConsentimientoAvisos.guardar(this, true);
                 if (primeraVez) Registro.etapaInicio(this, "");
-                if (!ConsentimientoAvisos.permitidoPorAndroid(this)) abrirPermisoAvisos();
+                if (!ConsentimientoAvisos.permitidoPorAndroid(this)) {
+                    if (!abrirPermisoAvisos() && primeraVez) continuarInicio();
+                } else if (primeraVez) continuarInicio();
                 else if (paginaActual == Pagina.AJUSTES) ajustes();
             });
         AlertDialog mostrada = ventana.setCancelable(!primeraVez).show();
@@ -5362,11 +5428,13 @@ public final class Inicio extends Activity {
             .setPositiveButton("Permiso en Android", (d, w) -> abrirPermisoAvisos()).show();
     }
 
-    private void abrirPermisoAvisos() {
+    private boolean abrirPermisoAvisos() {
         try {
             startActivityForResult(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), REQ_LECTURA_AVISOS);
+            return true;
         } catch (android.content.ActivityNotFoundException noDisponible) {
             avisoModal("Ajustes de Android", "Busca «Acceso a notificaciones» en los ajustes de tu teléfono.");
+            return false;
         }
     }
 

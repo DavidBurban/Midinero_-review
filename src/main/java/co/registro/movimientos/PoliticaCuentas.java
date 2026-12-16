@@ -257,6 +257,11 @@ final class PoliticaCuentas {
                 new String[]{String.valueOf(fecha.getYear())})) {
             if (c.moveToFirst()) return new Uvt(c.getLong(0), null, "Valor configurado");
         }
+        try (Cursor c = db.rawQuery("SELECT valor_pesos,resolucion,anio_resolucion FROM uvt_dian_local WHERE anio=?",
+                new String[]{String.valueOf(fecha.getYear())})) {
+            if (c.moveToFirst()) return new Uvt(c.getLong(0), null,
+                "Resolución DIAN " + c.getInt(1) + " de " + c.getInt(2));
+        }
         String dia = fecha.toString();
         try (Cursor c = db.rawQuery("SELECT id,valor_cent,fuente FROM uvt WHERE desde<=? AND hasta>? AND verificada=1",
                 new String[]{dia, dia})) {
