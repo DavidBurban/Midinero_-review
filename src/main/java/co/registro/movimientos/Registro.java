@@ -331,16 +331,53 @@ final class Registro {
         final String categoria;
         final long limite;
         final long gastado;
+        final long base;
+        final boolean periodico;
+        final boolean arrastra;
+        final long arrastre;
 
         Presupuesto(String categoriaId, String categoria, long limite, long gastado) {
+            this(categoriaId, categoria, limite, gastado, false, false, 0L);
+        }
+
+        Presupuesto(String categoriaId, String categoria, long base, long gastado,
+                    boolean periodico, boolean arrastra, long arrastre) {
             this.categoriaId = categoriaId;
             this.categoria = categoria;
-            this.limite = limite;
+            this.base = base;
+            this.limite = PeriodoPresupuesto.suma(base, arrastre);
             this.gastado = gastado;
+            this.periodico = periodico;
+            this.arrastra = arrastra;
+            this.arrastre = arrastre;
         }
     }
 
     static synchronized ArrayList<Presupuesto> presupuestos(Context contexto, YearMonth mes) {
+        return presupuestos(contexto, PeriodoPresupuesto.MENSUAL, mes.atDay(1));
+    }
+
+    static synchronized ArrayList<Presupuesto> presupuestos(Context contexto, PeriodoPresupuesto periodo, LocalDate fecha) {
+        if (!contexto.getPackageName().endsWith(".prueba")) {
+            return presupuestosMensuales(contexto, YearMonth.from(fecha));
+        }
+        ArrayList<Presupuesto> periodicos = PresupuestosPeriodicos.leer(db(contexto), periodo, periodo.inicio(fecha));
+        if (periodo != PeriodoPresupuesto.MENSUAL) return periodicos;
+        ArrayList<Presupuesto> mensual = presupuestosMensuales(contexto, YearMonth.from(fecha));
+        java.util.HashSet<String> categoriasConLimite = new java.util.HashSet<>();
+        for (Presupuesto p : mensual) categoriasConLimite.add(p.categoriaId);
+        for (Presupuesto p : periodicos) if (!categoriasConLimite.contains(p.categoriaId)) mensual.add(p);
+        mensual.sort((a, b) -> a.categoria.compareToIgnoreCase(b.categoria));
+        return mensual;
+    }
+
+    static synchronized void guardarPresupuestoPeriodico(Context contexto, PeriodoPresupuesto periodo, LocalDate desde,
+            String categoria, long limite, boolean arrastra, boolean convertirMes) {
+        PresupuestosPeriodicos.guardar(db(contexto), periodo, desde, categoria, limite, arrastra, convertirMes);
+        avisar(contexto);
+    }
+
+    private static ArrayList<Presupuesto> presupuestosMensuales(Context contexto, YearMonth mes) {
         String sql = "SELECT c.id,c.nombre,p.limite_cent,COALESCE(SUM(m.monto_cent),0) "
             + "FROM presupuestos p JOIN categorias c ON c.id=p.categoria_id "
             + "LEFT JOIN movimientos m ON m.categoria_id=p.categoria_id "

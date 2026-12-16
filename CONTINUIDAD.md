@@ -1,4 +1,4 @@
-# Continuidad de Mi Dinero Review 1.7.20
+# Continuidad de Mi Dinero Review 1.7.21
 
 Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
 sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
@@ -10,7 +10,7 @@ datos financieros se guardan en el teléfono.
   Android 35 para compilar. La app funciona desde Android 10 (API 29).
 - Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
   SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
-- Review 1.7.20, código 43, paquete `co.registro.movimientos.prueba`. La
+- Review 1.7.21, código 44, paquete `co.registro.movimientos.prueba`. La
   configuración de Estable conserva 1.7.10, código 36 y paquete
   `co.registro.movimientos`. Son dos instalaciones independientes.
 - Para compilar Review sin firmar en Windows ejecutar
@@ -49,9 +49,10 @@ datos financieros se guardan en el teléfono.
 - Los cuatro temas usan el mismo SQLite. La preferencia `tema` se guarda en
   `experiencia`, junto con `recordar_modo_interfaz`. Si `tema` falta, se usa
   `modo_azul` para recuperar la selección anterior.
-- Review 1.7.20 migra a SQLite 15. La migración 014 añade etiquetas y la 015
-  añade reglas y fechas generadas. Los movimientos anteriores quedan en sus
-  tablas originales. Los respaldos SQLite antiguos se previsualizan y migran.
+- Review 1.7.21 migra a SQLite 16. La migración 014 añade etiquetas, la 015
+  incorpora recurrencias y la 016 añade reglas de presupuestos por periodo.
+  Los movimientos anteriores quedan en sus tablas originales. Los respaldos
+  SQLite antiguos se previsualizan y migran.
 - Para mantener Estable y Review en el mismo teléfono, instalar los dos
   paquetes. Para trasladar los movimientos de la referencia, usar un CSV
   exportado por la app de origen si está disponible. En Review seleccionar
@@ -73,6 +74,11 @@ datos financieros se guardan en el teléfono.
 - Para recurrencias, abrir **Herramientas → Recurrencias**. Abrir varias veces
   el mismo día y comprobar que solo aparece un registro por fecha. Las
   recurrencias no realizan pagos.
-- Quedan pendientes las listas independientes y los periodos de presupuesto
-  distintos del mensual. Consultar la matriz de paridad antes de programar
+- En **Presupuestos**, cambiar la frecuencia y pasar al periodo siguiente.
+  Crear un límite con arrastre y registrar un gasto en COP. El sobrante positivo
+  debe aparecer en el siguiente periodo. Un límite anterior de un solo mes
+  prevalece en ese mes y corta el arrastre. Los límites de cadencias diferentes
+  se calculan por separado.
+- Quedan pendientes las listas independientes y la validación de un CSV
+  real de MonAi. Consultar la matriz de paridad antes de programar
   una función ya existente.

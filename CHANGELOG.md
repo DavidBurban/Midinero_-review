@@ -1,5 +1,24 @@
 # Historial de Mi Dinero
 
+## Review 1.7.21 · código 44
+
+### Añadido
+
+- Presupuestos semanales (lunes a domingo), quincenales (1–15 y 16–fin de mes),
+  mensuales y anuales. Los límites recurrentes pueden llevar el saldo positivo
+  al siguiente periodo.
+- Navegación entre fechas y avisos por categoría y periodo al confirmar gastos.
+  Las reglas nuevas quedan en SQLite 16 y se llevan en los respaldos.
+
+### Modificado / Mejorado
+
+- Los límites mensuales existentes se conservan como límites de un solo mes y
+  prevalecen ese mes. Se pueden convertir en recurrentes al editarlos. Los
+  widgets y el cálculo mensual del disponible consultan el presupuesto mensual.
+- Cada cadencia controla los mismos gastos por separado. Solo cuentan gastos
+  confirmados en COP. Las transferencias, las conciliaciones y los movimientos
+  eliminados quedan fuera del cálculo.
+
 ## Review 1.7.20 · código 43
 
 ### Añadido

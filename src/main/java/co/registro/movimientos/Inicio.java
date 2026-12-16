@@ -105,6 +105,8 @@ public final class Inicio extends Activity {
     private String monedaSeleccionada = CatalogoLocal.COP;
     private int filtroTipo;
     private YearMonth mesSeleccionado = YearMonth.now(Registro.BOGOTA);
+    private PeriodoPresupuesto periodoPresupuesto = PeriodoPresupuesto.MENSUAL;
+    private LocalDate fechaPresupuesto;
     private int periodoActividad = 2;
     private LocalDate desdeActividad;
     private LocalDate hastaActividad;
@@ -128,6 +130,8 @@ public final class Inicio extends Activity {
             consultaActividad = estado.getString("consultaActividad", "");
             consultaDirectorio = estado.getString("consultaDirectorio", "");
             posicionDirectorio = estado.getInt("posicionDirectorio");
+            periodoPresupuesto = PeriodoPresupuesto.valueOf(estado.getString("periodoPresupuesto", PeriodoPresupuesto.MENSUAL.name()));
+            if (estado.containsKey("fechaPresupuesto")) fechaPresupuesto = LocalDate.parse(estado.getString("fechaPresupuesto"));
             periodoActividad = estado.getInt("periodoActividad", 2);
             if (periodoActividad == 4) {
                 desdeActividad = LocalDate.parse(estado.getString("desdeActividad"));
@@ -260,7 +264,11 @@ public final class Inicio extends Activity {
             if (WidgetsFinanzas.REPORTES.equals(destino)) mostrarReportes(mesSeleccionado);
             else {
                 volverInicio();
-                if (WidgetsFinanzas.PRESUPUESTOS.equals(destino)) verPresupuestos();
+                if (WidgetsFinanzas.PRESUPUESTOS.equals(destino)) {
+                    periodoPresupuesto = PeriodoPresupuesto.MENSUAL;
+                    fechaPresupuesto = LocalDate.now(Registro.BOGOTA);
+                    verPresupuestos();
+                }
             }
         } else if (ACCION_RAPIDA.equals(accion)) {
             int tipo = intent.getIntExtra("tipo", 0);
@@ -478,6 +486,8 @@ public final class Inicio extends Activity {
         estado.putString("consultaDirectorio", consultaDirectorio);
         estado.putInt("posicionDirectorio", listaDirectorio == null ? posicionDirectorio
             : listaDirectorio.getFirstVisiblePosition());
+        estado.putString("periodoPresupuesto", periodoPresupuesto.name());
+        if (fechaPresupuesto != null) estado.putString("fechaPresupuesto", fechaPresupuesto.toString());
         estado.putInt("periodoActividad", periodoActividad);
         if (periodoActividad == 4) {
             estado.putString("desdeActividad", desdeActividad.toString());
@@ -629,16 +639,43 @@ public final class Inicio extends Activity {
     }
 
     private void verPresupuestos() {
-        YearMonth mes = mesSeleccionado;
+        boolean review = esReview();
+        LocalDate hoy = LocalDate.now(Registro.BOGOTA);
+        LocalDate referencia = review && fechaPresupuesto != null ? fechaPresupuesto
+            : mesSeleccionado.equals(YearMonth.from(hoy)) ? hoy : mesSeleccionado.atDay(1);
+        PeriodoPresupuesto periodo = review ? periodoPresupuesto : PeriodoPresupuesto.MENSUAL;
+        LocalDate desde = periodo.inicio(referencia);
         LinearLayout ficha = campos();
-        texto(ficha, mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", COLOMBIA)), 20, cristal.tinta, true);
-        ArrayList<Registro.Presupuesto> presupuestos = Registro.presupuestos(this, mes);
-        boolean pantallaCompleta = cristal.moderna && esReview();
+        ArrayList<Registro.Presupuesto> presupuestos = Registro.presupuestos(this, periodo, desde);
+        boolean pantallaCompleta = cristal.moderna && review;
         AlertDialog ventana = pantallaCompleta ? null : new DialogoPrivado().setTitle("Presupuestos").setView(envolver(ficha))
             .setNegativeButton("Cerrar", null)
-            .setPositiveButton("Añadir límite", (d, w) -> editarPresupuesto(mes, null)).create();
-        if (pantallaCompleta) accionPagina(ficha, "Añadir límite", true, () -> editarPresupuesto(mes, null));
-        if (presupuestos.isEmpty()) texto(ficha, "Añade un límite para una categoría de gastos de este mes.",
+            .setPositiveButton("Añadir límite", (d, w) -> editarPresupuesto(periodo, desde, null)).create();
+
+        if (review) {
+            accionPagina(ficha, "Periodo · " + periodo.titulo, false, () -> {
+                PeriodoPresupuesto[] opciones = PeriodoPresupuesto.values();
+                String[] nombres = Arrays.stream(opciones).map(p -> p.titulo).toArray(String[]::new);
+                new DialogoPrivado().setTitle("Periodo del presupuesto").setSingleChoiceItems(nombres,
+                    periodo.ordinal(), (selector, posicion) -> {
+                        selector.dismiss();
+                        if (ventana != null) ventana.dismiss();
+                        periodoPresupuesto = opciones[posicion];
+                        fechaPresupuesto = referencia;
+                        verPresupuestos();
+                    }).setNegativeButton("Cerrar", null).show();
+            });
+            LinearLayout fechas = fila(ficha);
+            navegarPresupuesto(fechas, false, periodo.inicio(desde.minusDays(1)), ventana);
+            TextView etiqueta = texto(columna(fechas), etiquetaPeriodoPresupuesto(periodo, desde), 16, cristal.tinta, true);
+            etiqueta.setGravity(Gravity.CENTER);
+            navegarPresupuesto(fechas, true, periodo.siguiente(desde), ventana);
+        } else {
+            texto(ficha, etiquetaPeriodoPresupuesto(periodo, desde), 20, cristal.tinta, true);
+        }
+
+        if (pantallaCompleta) accionPagina(ficha, "Añadir límite", true, () -> editarPresupuesto(periodo, desde, null));
+        if (presupuestos.isEmpty()) texto(ficha, "Añade un límite para una categoría de gastos de este periodo.",
             15, cristal.gris, false);
         boolean discreto = privacidad().getBoolean("ocultar_montos", false);
         for (Registro.Presupuesto p : presupuestos) {
@@ -651,14 +688,37 @@ public final class Inicio extends Activity {
             if (!discreto) {
                 barraPresupuesto(tarjeta, porcentaje, color);
                 texto(tarjeta, porcentaje + "% utilizado", 13, color, false);
+                if (p.arrastre > 0) texto(tarjeta,
+                    dinero(BigDecimal.valueOf(p.arrastre, 2)) + " del periodo anterior", 13, cristal.gris, false);
             }
+            if (review && periodo == PeriodoPresupuesto.MENSUAL) texto(tarjeta,
+                p.periodico ? "Límite recurrente" : "Solo este mes", 13, cristal.gris, false);
             tarjeta.addView(accion("Editar límite", false, () -> {
                 if (ventana != null) ventana.dismiss();
-                editarPresupuesto(mes, p);
+                editarPresupuesto(periodo, desde, p);
             }));
         }
         if (pantallaCompleta) mostrarPagina(Pagina.PRESUPUESTOS, "", "Presupuestos", ficha);
         else ventana.show();
+    }
+
+    private String etiquetaPeriodoPresupuesto(PeriodoPresupuesto periodo, LocalDate desde) {
+        if (periodo == PeriodoPresupuesto.MENSUAL) return desde.format(DateTimeFormatter.ofPattern("MMMM uuuu", COLOMBIA));
+        if (periodo == PeriodoPresupuesto.ANUAL) return String.valueOf(desde.getYear());
+        LocalDate fin = periodo.siguiente(desde).minusDays(1);
+        DateTimeFormatter fecha = DateTimeFormatter.ofPattern("d MMM uuuu", COLOMBIA);
+        return desde.format(fecha) + " – " + fin.format(fecha);
+    }
+
+    private void navegarPresupuesto(LinearLayout fila, boolean siguiente, LocalDate fecha, AlertDialog ventana) {
+        Button boton = botonMes(siguiente);
+        boton.setContentDescription(siguiente ? "Periodo siguiente" : "Periodo anterior");
+        boton.setOnClickListener(v -> {
+            if (ventana != null) ventana.dismiss();
+            fechaPresupuesto = fecha;
+            verPresupuestos();
+        });
+        fila.addView(boton);
     }
 
     private LinearLayout panel(LinearLayout padre) {
@@ -683,53 +743,77 @@ public final class Inicio extends Activity {
         padre.addView(barra, new LinearLayout.LayoutParams(-1, dp(12)));
     }
 
-    private void editarPresupuesto(YearMonth mes, Registro.Presupuesto anterior) {
+    private void editarPresupuesto(PeriodoPresupuesto periodo, LocalDate desde, Registro.Presupuesto anterior) {
         ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
-        if (categorias.isEmpty()) {
+        if (categorias.isEmpty() && anterior == null) {
             avisoModal("Añade una categoría", "Necesitas una categoría para fijarle un límite.");
             return;
         }
+        YearMonth mes = YearMonth.from(desde);
         LinearLayout ficha = campos();
         Spinner categoria = anterior == null ? selector(ficha, "Categoría", categorias, 0) : null;
         if (anterior != null) texto(ficha, anterior.categoria, 17, cristal.tinta, true);
-        EditText monto = campo(ficha, "Límite en pesos", anterior == null ? "" : valorEditable(anterior.limite), true);
-        AlertDialog.Builder formulario = new DialogoPrivado().setTitle("Límite de " + mes)
+        EditText monto = campo(ficha, "Límite en pesos", anterior == null ? "" : valorEditable(anterior.base), true);
+        boolean permiteSerie = esReview();
+        boolean fijo = periodo != PeriodoPresupuesto.MENSUAL || anterior != null && anterior.periodico;
+        CheckBox repetir = new CheckBox(this);
+        repetir.setText("Repetir cada mes");
+        CheckBox arrastrar = new CheckBox(this);
+        arrastrar.setText("Llevar lo que sobre al periodo siguiente");
+        arrastrar.setChecked(anterior != null && anterior.arrastra);
+        if (permiteSerie) {
+            if (!fijo) ficha.addView(repetir);
+            ficha.addView(arrastrar);
+            arrastrar.setVisibility(fijo ? View.VISIBLE : View.GONE);
+            repetir.setOnCheckedChangeListener((boton, marcado) -> arrastrar.setVisibility(marcado ? View.VISIBLE : View.GONE));
+        }
+
+        AlertDialog.Builder formulario = new DialogoPrivado().setTitle("Límite · " + etiquetaPeriodoPresupuesto(periodo, desde))
             .setView(envolver(ficha)).setNegativeButton("Cancelar", (d, w) -> verPresupuestos())
             .setPositiveButton("Guardar", null);
-        if (anterior != null) formulario.setNeutralButton("Quitar límite", (d, w) ->
-            new DialogoPrivado().setTitle("¿Quitar el límite de " + anterior.categoria + "?")
+        if (anterior != null) formulario.setNeutralButton(anterior.periodico ? "Finalizar" : "Quitar límite", (d, w) ->
+            new DialogoPrivado().setTitle(anterior.periodico ? "¿Finalizar desde este periodo?" : "¿Quitar el límite de " + anterior.categoria + "?")
                 .setNegativeButton("Cancelar", (x, y) -> verPresupuestos())
-                .setPositiveButton("Quitar", (x, y) -> {
-                    Registro.quitarPresupuesto(this, anterior.categoriaId, mes);
+                .setPositiveButton(anterior.periodico ? "Finalizar" : "Quitar", (x, y) -> {
+                    if (anterior.periodico) Registro.guardarPresupuestoPeriodico(this, periodo, desde, anterior.categoriaId, 0L, false, false);
+                    else Registro.quitarPresupuesto(this, anterior.categoriaId, mes);
+                    alertasPresupuesto().edit().remove(clavePresupuesto(periodo, desde, anterior.categoriaId)).apply();
                     verPresupuestos();
                 }).show());
         AlertDialog ventana = formulario.show();
         ventana.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             Long limite = leerMonto(monto.getText().toString(), false);
-            if (limite == null) {
+            if (limite == null || limite > 99_999_999_999_999L) {
                 monto.setError("Escribe un límite positivo en pesos");
                 return;
             }
             String id = anterior == null ? ((Registro.Opcion) categoria.getSelectedItem()).id : anterior.categoriaId;
-            long anteriorLimite = 0L;
-            for (Registro.Presupuesto p : Registro.presupuestos(this, mes)) {
-                if (id.equals(p.categoriaId)) anteriorLimite = p.limite;
-            }
-            Registro.guardarPresupuesto(this, id, mes, limite);
-            if (anteriorLimite > 0 && limite > anteriorLimite) {
-                alertasPresupuesto().edit().remove(clavePresupuesto(mes, id)).apply();
-            }
+            Registro.Presupuesto previo = buscarPresupuesto(periodo, desde, id);
+            if (permiteSerie && (fijo || repetir.isChecked()))
+                Registro.guardarPresupuestoPeriodico(this, periodo, desde, id, limite, arrastrar.isChecked(), periodo == PeriodoPresupuesto.MENSUAL);
+            else Registro.guardarPresupuesto(this, id, mes, limite);
+            Registro.Presupuesto actualizado = buscarPresupuesto(periodo, desde, id);
+            if (previo != null && actualizado != null && actualizado.limite > previo.limite)
+                alertasPresupuesto().edit().remove(clavePresupuesto(periodo, desde, id)).apply();
             ventana.dismiss();
             verPresupuestos();
         });
+    }
+
+    private Registro.Presupuesto buscarPresupuesto(PeriodoPresupuesto periodo, LocalDate desde, String id) {
+        for (Registro.Presupuesto p : Registro.presupuestos(this, periodo, desde)) {
+            if (id.equals(p.categoriaId)) return p;
+        }
+        return null;
     }
 
     private android.content.SharedPreferences alertasPresupuesto() {
         return getSharedPreferences("alertas_presupuesto", MODE_PRIVATE);
     }
 
-    private String clavePresupuesto(YearMonth mes, String categoria) {
-        return mes + "/" + categoria;
+    private String clavePresupuesto(PeriodoPresupuesto periodo, LocalDate fecha, String categoria) {
+        return periodo == PeriodoPresupuesto.MENSUAL ? YearMonth.from(fecha) + "/" + categoria
+            : periodo.name() + "/" + periodo.inicio(fecha) + "/" + categoria;
     }
 
     static int alertaNueva(long gastado, long limite, int previas) {
@@ -739,19 +823,25 @@ public final class Inicio extends Activity {
         return gastado >= umbral && (previas & 1) == 0 ? 1 : 0;
     }
 
-    private void avisoPresupuesto(YearMonth mes, String categoria) {
-        if (categoria == null || !mes.equals(YearMonth.now(Registro.BOGOTA))) return;
-        String clave = clavePresupuesto(mes, categoria);
+    private void avisoPresupuesto(LocalDate fecha, String categoria) {
+        if (categoria == null) return;
+        LocalDate hoy = LocalDate.now(Registro.BOGOTA);
         android.content.SharedPreferences alertas = alertasPresupuesto();
-        int previas = alertas.getInt(clave, 0);
-        for (Registro.Presupuesto p : Registro.presupuestos(this, mes)) {
-            if (!p.categoriaId.equals(categoria)) continue;
+        PeriodoPresupuesto[] periodos = esReview() ? PeriodoPresupuesto.values()
+            : new PeriodoPresupuesto[]{PeriodoPresupuesto.MENSUAL};
+        for (PeriodoPresupuesto periodo : periodos) {
+            LocalDate desde = periodo.inicio(fecha);
+            if (!desde.equals(periodo.inicio(hoy))) continue;
+            Registro.Presupuesto p = buscarPresupuesto(periodo, desde, categoria);
+            if (p == null) continue;
+            String clave = clavePresupuesto(periodo, desde, categoria);
+            int previas = alertas.getInt(clave, 0);
             int nueva = alertaNueva(p.gastado, p.limite, previas);
-            if (nueva == 0) return;
+            if (nueva == 0) continue;
             alertas.edit().putInt(clave, previas | (nueva == 2 ? 3 : 1)).apply();
+            String nombre = esReview() ? p.categoria + " · " + periodo.titulo : p.categoria;
             Toast.makeText(this, (nueva == 2 ? "Alcanzaste el límite de " : "Llevas al menos el 80 % de ")
-                + p.categoria, Toast.LENGTH_LONG).show();
-            return;
+                + nombre, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -901,7 +991,7 @@ public final class Inicio extends Activity {
                 ventana.dismiss();
                 contenido.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
                 revisarAvisos();
-                if (!ingreso) avisoPresupuesto(YearMonth.from(fecha), idCategoria);
+                if (!ingreso) avisoPresupuesto(fecha, idCategoria);
             };
             if (cupo.isEmpty()) confirmar.run();
             else new DialogoPrivado().setTitle("Cupo del depósito").setMessage(cupo)
@@ -1605,7 +1695,7 @@ public final class Inicio extends Activity {
                     Registro.guardarLote(this, entradas);
                     if (CatalogoLocal.COP.equals(moneda)) for (Registro.EntradaLote entrada : entradas) {
                         if (entrada.lectura.tipo == AsistenteMonai.Tipo.GASTO)
-                            avisoPresupuesto(YearMonth.from(entrada.lectura.fecha), entrada.categoria);
+                            avisoPresupuesto(entrada.lectura.fecha, entrada.categoria);
                     }
                     AsistenteMonai.Interpretacion ultima = entradas.get(entradas.size() - 1).lectura;
                     mesSeleccionado = YearMonth.from(ultima.fecha);
@@ -5435,7 +5525,7 @@ public final class Inicio extends Activity {
         monedaSeleccionada = CatalogoLocal.monedaMovimiento(origen.id, origen.moneda, destino.id, destino.moneda);
         if (CatalogoLocal.COP.equals(monedaSeleccionada) && "completo".equals(estado)
                 && ("gasto".equals(tipo) || comisionCent > 0)) {
-            avisoPresupuesto(mesSeleccionado, "gasto".equals(tipo) ? categoria.id : "comisiones_banco");
+            avisoPresupuesto(borrador.fecha, "gasto".equals(tipo) ? categoria.id : "comisiones_banco");
         }
         if (borrador.seguir && borrador.idExistente == null) {
             Borrador siguiente = new Borrador();

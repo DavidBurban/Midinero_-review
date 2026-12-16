@@ -44,6 +44,25 @@ class IntegracionEscritorio(unittest.TestCase):
             (id_, tipo, fecha, monto, origen, destino, "mercado", estado, transferencia, eliminado),
         )
 
+    def test_016_periodos_conservan_movimientos_y_presupuestos_mensuales(self):
+        with sqlite3.connect(":memory:") as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            for archivo in MIGRACIONES[:15]:
+                aplicar(db, archivo)
+            db.execute("INSERT INTO presupuestos VALUES ('mercado','2027-01',100000)")
+            db.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,estado)
+                         VALUES('previo','gasto','2027-01-05',1,25000,'parcial')""")
+            anteriores = db.execute("SELECT * FROM movimientos").fetchall()
+            for _ in range(2):
+                aplicar(db, MIGRACIONES[15])
+            self.assertEqual(db.execute("SELECT * FROM movimientos").fetchall(), anteriores)
+            self.assertEqual(db.execute("SELECT * FROM presupuestos").fetchall(), [('mercado', '2027-01', 100000)])
+            db.execute("INSERT INTO reglas_presupuesto_periodico VALUES('SEMANAL','mercado','2027-01-04',30000,1)")
+            db.execute("INSERT INTO reglas_presupuesto_periodico VALUES('QUINCENAL','mercado','2027-01-01',60000,0)")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO reglas_presupuesto_periodico VALUES('SEMANAL','mercado','2027-01-04',0,1)")
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_015_migracion_idempotente_y_un_movimiento_por_fecha(self):
         with sqlite3.connect(":memory:") as db:
             db.execute("PRAGMA foreign_keys=ON")
@@ -495,7 +514,7 @@ class IntegracionEscritorio(unittest.TestCase):
         self.movimiento("borrado", "gasto", 100000, eliminado=1)
         self.movimiento("traslado", "transferencia", 1500000)
         self.movimiento("otro-mes", "gasto", 500000, fecha="2026-12-01")
-        consulta_sql = consulta("presupuestos")
+        consulta_sql = consulta("presupuestosMensuales")
         datos = ("2026-11-01", "2026-12-01", "2026-11")
         self.assertEqual(self.db.execute(consulta_sql, datos).fetchall(),
                          [("mercado", "Mercado", 1000000, 800000)])
@@ -579,7 +598,7 @@ class IntegracionEscritorio(unittest.TestCase):
         self.assertEqual(self.db.execute(consulta("resumenMensual"), fechas + ("PUNTOS",)).fetchone(), (0, 12_500, 0))
         self.assertEqual(self.db.execute(consulta("gastosPorCategoria"), fechas + ("PUNTOS",)).fetchall(),
                          [("Mercado", 12_500, 1)])
-        self.assertEqual(self.db.execute(consulta("presupuestos"), fechas + ("2026-11",)).fetchone()[3], 400_000)
+        self.assertEqual(self.db.execute(consulta("presupuestosMensuales"), fechas + ("2026-11",)).fetchone()[3], 400_000)
 
     def test_consignacion_efectivo_muestra_origen_y_solo_cuenta_la_comision(self):
         self.db.executescript("""
