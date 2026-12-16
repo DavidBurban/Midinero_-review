@@ -44,6 +44,27 @@ class IntegracionEscritorio(unittest.TestCase):
             (id_, tipo, fecha, monto, origen, destino, "mercado", estado, transferencia, eliminado),
         )
 
+    def test_015_migracion_idempotente_y_un_movimiento_por_fecha(self):
+        with sqlite3.connect(":memory:") as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            for archivo in MIGRACIONES[:14]:
+                aplicar(db, archivo)
+            db.executemany("""INSERT INTO movimientos
+                (id,tipo,fecha,registrado_ms,monto_cent,estado)
+                VALUES (?, 'gasto', '2027-01-31', 1, 250000, 'parcial')""",
+                [("original",), ("nuevo",)])
+            previos = db.execute("SELECT * FROM movimientos ORDER BY id").fetchall()
+            for _ in range(2):
+                aplicar(db, MIGRACIONES[14])
+            self.assertEqual(db.execute("SELECT * FROM movimientos ORDER BY id").fetchall(), previos)
+            db.execute("""INSERT INTO recurrencias
+                (id,origen_id,nombre,tipo,monto_cent,moneda,frecuencia,inicio)
+                VALUES ('regla','original','Internet','gasto',250000,'COP','MENSUAL','2027-01-31')""")
+            db.execute("INSERT INTO ocurrencias_recurrentes VALUES('regla','2027-02-28','nuevo')")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO ocurrencias_recurrentes VALUES('regla','2027-02-28','original')")
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_013_reconoce_vigencia_y_fija_titular_del_debito(self):
         propia = "catalogo_bancolombia_ahorros"
         madre = "catalogo_bancolombia_corriente"

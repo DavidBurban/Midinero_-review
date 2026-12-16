@@ -17,16 +17,33 @@ import android.view.animation.LinearInterpolator;
 final class FondoLiquidoDrawable extends Drawable {
     private final Paint pintura = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix traslacion = new Matrix();
-    private final boolean oscuro;
+    private final int[] degradado;
     private final RadialGradient[] halos;
     private LinearGradient cielo;
     private float fase;
     private ValueAnimator animacion;
 
-    FondoLiquidoDrawable(boolean oscuro) {
-        this.oscuro = oscuro;
-        int[] tonos = oscuro ? new int[]{0x4d2563eb, 0x4006b6d4}
-            : new int[]{0x552563eb, 0x4d0ea5e9, 0x667dd3fc};
+    FondoLiquidoDrawable(boolean oscuro, ExperienciaVisual experiencia) {
+        int[] tonos;
+        switch (experiencia) {
+            case VERDE:
+                degradado = oscuro ? new int[]{0xff0e2219, 0xff153a29, 0xff194238}
+                    : new int[]{0xffe1f3e4, 0xffccecd9, 0xffe3f4df};
+                tonos = oscuro ? new int[]{0x420e8e74, 0x3c4fa947}
+                    : new int[]{0x5032a481, 0x5068b558, 0x55a3e4c0};
+                break;
+            case ROJA:
+                degradado = oscuro ? new int[]{0xff250e1a, 0xff3a1832, 0xff5b243c}
+                    : new int[]{0xffffe8ee, 0xffffd9da, 0xfff7e4f4};
+                tonos = oscuro ? new int[]{0x4abb3574, 0x458f4c6f}
+                    : new int[]{0x55dd6294, 0x40f37d71, 0x66f6a7d3};
+                break;
+            default:
+                degradado = oscuro ? new int[]{0xff061326, 0xff0b2242, 0xff102a54}
+                    : new int[]{0xffd6e9ff, 0xffbae0ff, 0xffdce4ff};
+                tonos = oscuro ? new int[]{0x4d2563eb, 0x4006b6d4}
+                    : new int[]{0x552563eb, 0x4d0ea5e9, 0x667dd3fc};
+        }
         halos = new RadialGradient[tonos.length];
         for (int i = 0; i < tonos.length; i++) {
             halos[i] = new RadialGradient(0, 0, 1, tonos[i], tonos[i] & 0x00ffffff, Shader.TileMode.CLAMP);
@@ -43,14 +60,16 @@ final class FondoLiquidoDrawable extends Drawable {
     void iniciar() {
         if (animacion != null || !ValueAnimator.areAnimatorsEnabled()) return;
         animacion = ValueAnimator.ofFloat(0f, 1f);
-        animacion.setDuration(14000);
+        animacion.setDuration(16000);
         animacion.setRepeatCount(ValueAnimator.INFINITE);
         animacion.setInterpolator(new LinearInterpolator());
         animacion.addUpdateListener(a -> {
             fase = (float) a.getAnimatedValue();
             invalidateSelf();
         });
+        float faseAnterior = fase;
         animacion.start();
+        animacion.setCurrentFraction(faseAnterior);
     }
 
     void detener() {
@@ -66,7 +85,7 @@ final class FondoLiquidoDrawable extends Drawable {
             return;
         }
         cielo = new LinearGradient(limites.left, limites.top, limites.right, limites.bottom,
-            oscuro ? new int[]{0xff061326, 0xff0b2242, 0xff102a54} : new int[]{0xffd6e9ff, 0xffbae0ff, 0xffdce4ff},
+            degradado,
             null, Shader.TileMode.CLAMP);
     }
 

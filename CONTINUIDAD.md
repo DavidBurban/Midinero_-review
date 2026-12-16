@@ -1,0 +1,78 @@
+# Continuidad de Mi Dinero Review 1.7.20
+
+Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
+sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
+datos financieros se guardan en el teléfono.
+
+## Abrir y compilar
+
+- Abrir en Android Studio la raíz con `settings.gradle`. Usar JDK 17 y el SDK de
+  Android 35 para compilar. La app funciona desde Android 10 (API 29).
+- Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
+  SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
+- Review 1.7.20, código 43, paquete `co.registro.movimientos.prueba`. La
+  configuración de Estable conserva 1.7.10, código 36 y paquete
+  `co.registro.movimientos`. Son dos instalaciones independientes.
+- Para compilar Review sin firmar en Windows ejecutar
+  `gradlew.bat assembleReviewRelease`. En Linux ejecutar
+  `bash gradlew assembleReviewRelease`. El APK de Gradle aparece en
+  `build/outputs/apk/review/release/`.
+- Firmar con la clave histórica del canal para instalar encima de una versión
+  existente. La clave privada queda fuera del repositorio y del ZIP. La huella
+  esperada de Review está en `.github/workflows/android.yml`.
+- El índice de distribución de Review está en `distribucion/review.json`. El
+  archivo y su APK deben estar disponibles en el canal público para que un
+  teléfono encuentre la actualización. El repositorio de fuentes es privado.
+
+## Código y flujos
+
+| Archivo | Responsabilidad |
+| --- | --- |
+| `Inicio.java` | Navegación, registro manual y rápido, cuentas, actividad, presupuestos, reportes y ajustes. |
+| `ExperienciaVisual.java` | Los cuatro modos de Review y la lectura de la antigua preferencia booleana. |
+| `EstiloCristal.java`, `FondoLiquidoDrawable.java`, `AnimacionesIos.java` | Colores, superficies, halos y transiciones de Android. |
+| `Registro.java`, `BaseLocal.java`, `database/migrations/` | Operaciones SQLite, estado de movimientos, catálogo y migraciones aditivas. |
+| `Recurrencia.java`, `RecurrenciasAutomaticas.java` | Fechas de repetición y revisión local al abrir y con JobScheduler en Review. |
+| `AsistenteMonai.java`, `NormalizadorEntidades.java` | Interpretación local, propuestas de movimientos y normalización bancaria. |
+| `Avisos.java`, `Movimiento.java` | Lectura opcional y análisis de avisos bancarios. |
+| `CatalogoLocal.java`, `PoliticaCuentas.java`, `fiscal/CalculadoraGmf.java` | Entidades, naturalezas de cuenta, vigencias, UVT y estimación del 4×1000. |
+| `Respaldo.java`, `RespaldoSemanal.java`, `ImportacionCsv.java` | Respaldos, exportaciones y entrada de movimientos desde CSV. |
+| `Actualizaciones.java`, `distribucion/` | Actualizaciones por canal. La comprobación de actualizaciones usa HTTPS. El registro y el asistente operan localmente. |
+| `PARIDAD-MONAI.md` | Funciones verificables de la referencia, equivalencias en Mi Dinero y brechas. |
+| `CHANGELOG.md` | Historial de versiones. |
+
+## Conservar los datos
+
+- Para actualizar una instalación de Review, abrir la APK firmada de Review
+  encima de la versión anterior. Android necesita el mismo paquete, el mismo
+  certificado y un código de compilación igual o mayor.
+- Los cuatro temas usan el mismo SQLite. La preferencia `tema` se guarda en
+  `experiencia`, junto con `recordar_modo_interfaz`. Si `tema` falta, se usa
+  `modo_azul` para recuperar la selección anterior.
+- Review 1.7.20 migra a SQLite 15. La migración 014 añade etiquetas y la 015
+  añade reglas y fechas generadas. Los movimientos anteriores quedan en sus
+  tablas originales. Los respaldos SQLite antiguos se previsualizan y migran.
+- Para mantener Estable y Review en el mismo teléfono, instalar los dos
+  paquetes. Para trasladar los movimientos de la referencia, usar un CSV
+  exportado por la app de origen si está disponible. En Review seleccionar
+  **Ajustes → Respaldo y exportación → Importar movimientos CSV** y verificar
+  la vista previa. El formato real de exportación de MonAi sigue por verificar.
+- Mantener un respaldo propio antes de actualizar. Una versión anterior de
+  Mi Dinero puede rechazar un SQLite creado por una versión más reciente. Para
+  mover transacciones por CSV, confirmar antes qué campos admite la app de
+  destino.
+
+## Pruebas y pendientes
+
+- Ejecutar `python -m unittest discover -s database/tests -v`. El flujo de CI
+  compila ambas variantes y ejecuta también los programas Java `Prueba*.java`.
+- En el teléfono probar **Ajustes → Apariencia y experiencia**, marcar
+  **Recordar mi elección** y volver a abrir. Desde Inicio, tocar Reportes,
+  Presupuestos y Cuentas sucesivamente. Probar también el formulario manual y
+  la importación con datos de ejemplo.
+- Para recurrencias, abrir **Herramientas → Recurrencias**. Abrir varias veces
+  el mismo día y comprobar que solo aparece un registro por fecha. Las
+  recurrencias no realizan pagos.
+- Quedan pendientes las listas independientes y los periodos de presupuesto
+  distintos del mensual. Consultar la matriz de paridad antes de programar
+  una función ya existente.

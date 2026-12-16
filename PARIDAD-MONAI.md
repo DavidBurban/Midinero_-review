@@ -36,7 +36,7 @@ en Ajustes.
 | Consultas financieras | Consultas comunes en español y cálculos locales disponibles. Las preguntas abiertas sin patrones siguen pendientes. |
 | Exportación e importación CSV | Exportación existente. Review 1.7.14 importa CSV con columnas configurables, vista previa, revisión de duplicados y protección de meses cerrados. La estructura exacta de un archivo exportado por MonAi se validará al recibir una muestra. |
 | Widgets de resumen, categorías y presupuestos | Review 1.7.14 ofrece cuatro widgets que usan los datos de Mi Dinero en COP. Los de presupuestos usan el mes vigente. |
-| Pagos repetitivos | Compromisos con fecha final y cuotas disponibles. Pendiente registrar automáticamente ingresos y gastos con varias frecuencias. |
+| Pagos repetitivos | Review 1.7.20 añade ingresos y gastos recurrentes con siete frecuencias, fecha final y pausa. La revisión se ejecuta localmente. Conserva los compromisos para el control independiente de cuotas. |
 | Etiquetas y listas de movimientos | Review 1.7.15 permite asignar, editar y buscar etiquetas. Pendientes las listas independientes. |
 | Divisas | Registro y saldos por moneda disponibles. Pendiente la conversión automática. |
 | Dictado | La entrada por teclado funciona localmente. El dictado opcional requiere reconocimiento de voz en el dispositivo. |

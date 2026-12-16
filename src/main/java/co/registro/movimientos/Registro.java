@@ -688,7 +688,8 @@ final class Registro {
             + "CASE WHEN m.tipo='transferencia' AND bo.id='efectivo' AND bd.id<>'efectivo' THEN 1 ELSE 0 END,d.referencia,d.saldo_real_cent,"
             + "CASE WHEN m.tipo='transferencia' AND bo.id<>'efectivo' AND bd.id='efectivo' THEN 1 ELSE 0 END,d.comercio,"
             + "(SELECT group_concat(nombre,', ') FROM (SELECT e.nombre FROM etiquetas e "
-            + "JOIN etiquetas_movimiento em ON em.etiqueta_id=e.id WHERE em.movimiento_id=m.id ORDER BY e.clave)) "
+            + "JOIN etiquetas_movimiento em ON em.etiqueta_id=e.id WHERE em.movimiento_id=m.id ORDER BY e.clave)),"
+            + "EXISTS(SELECT 1 FROM ocurrencias_recurrentes r WHERE r.movimiento_id=m.id) "
             + "FROM movimientos m LEFT JOIN cuentas co ON co.id=m.cuenta_origen_id "
             + "LEFT JOIN tipos_cuenta tor ON tor.id=co.tipo_id LEFT JOIN bancos bo ON bo.id=tor.banco_id "
             + "LEFT JOIN cuentas cd ON cd.id=m.cuenta_destino_id "
@@ -726,7 +727,7 @@ final class Registro {
                     .put("referencia", cadena(c, 28))
                     .put("saldoConciliado", c.isNull(29) ? JSONObject.NULL : c.getLong(29))
                     .put("retiro", c.getInt(30) == 1).put("comercio", cadena(c, 31))
-                    .put("etiquetas", cadena(c, 32)));
+                    .put("etiquetas", cadena(c, 32)).put("recurrente", c.getInt(33) != 0));
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);
@@ -951,6 +952,147 @@ final class Registro {
             registrarSnapshotSiAplica(db, id, tipo, fecha, montoCent, origen, acumuladoCent);
         }
         return id;
+    }
+
+    static synchronized ArrayList<Recurrencia> recurrencias(Context contexto) {
+        return consultarRecurrencias(db(contexto), false);
+    }
+
+    private static ArrayList<Recurrencia> consultarRecurrencias(SQLiteDatabase db, boolean soloActivas) {
+        ArrayList<Recurrencia> reglas = new ArrayList<>();
+        String sql = "SELECT id,origen_id,nombre,tipo,cuenta_id,categoria_id,monto_cent,moneda,frecuencia,"
+            + "inicio,hasta,siguiente,activa,confirmar,omitidos FROM recurrencias "
+            + (soloActivas ? "WHERE activa=1 " : "") + "ORDER BY activa DESC,nombre COLLATE NOCASE,id";
+        try (Cursor c = db.rawQuery(sql, null)) {
+            while (c.moveToNext()) {
+                reglas.add(new Recurrencia(c.getString(0), c.getString(1), c.getString(2), c.getString(3),
+                    c.getString(4), c.getString(5), c.getLong(6), c.getString(7),
+                    Recurrencia.Frecuencia.valueOf(c.getString(8)), LocalDate.parse(c.getString(9)),
+                    c.isNull(10) ? null : LocalDate.parse(c.getString(10)), c.getLong(11),
+                    c.getInt(12) == 1, c.getInt(13) == 1, c.getInt(14)));
+            }
+        }
+        return reglas;
+    }
+
+    static synchronized void guardarRecurrencia(Context contexto, Recurrencia regla) {
+        if (regla.nombre.isEmpty() || regla.nombre.length() > 200 || regla.montoCent <= 0
+                || regla.montoCent > 99_999_999_999_999L
+                || (regla.hasta != null && regla.hasta.isBefore(regla.inicio))) {
+            throw new IllegalArgumentException("Revisa el nombre, el monto y las fechas.");
+        }
+        SQLiteDatabase db = db(contexto);
+        if (regla.cuenta != null && (!CuentasLocales.esActiva(db, regla.cuenta)
+                || !regla.moneda.equals(CatalogoLocal.monedaCuenta(db, regla.cuenta)))) {
+            throw new IllegalArgumentException("Elige una cuenta activa en la moneda de la regla.");
+        }
+        if (regla.confirmar && regla.cuenta == null)
+            throw new IllegalArgumentException("Elige una cuenta para confirmar automáticamente.");
+        ContentValues datos = new ContentValues();
+        datos.put("nombre", regla.nombre);
+        datos.put("tipo", regla.tipo);
+        datos.put("cuenta_id", regla.cuenta);
+        datos.put("categoria_id", regla.categoria);
+        datos.put("monto_cent", regla.montoCent);
+        datos.put("moneda", regla.moneda);
+        datos.put("frecuencia", regla.frecuencia.name());
+        datos.put("inicio", regla.inicio.toString());
+        datos.put("hasta", regla.hasta == null ? null : regla.hasta.toString());
+        datos.put("confirmar", regla.confirmar ? 1 : 0);
+        if (regla.id == null) {
+            datos.put("id", UUID.randomUUID().toString());
+            datos.put("origen_id", regla.origen);
+            db.insertOrThrow("recurrencias", null, datos);
+        } else {
+            // Los cambios de intervalo se aplican a las fechas futuras. No se rebobina una regla que avanzó.
+            try (Cursor previa = db.rawQuery("SELECT inicio,frecuencia FROM recurrencias WHERE id=?",
+                    new String[]{regla.id})) {
+                if (!previa.moveToFirst()) throw new IllegalStateException("La recurrencia ya no está disponible.");
+                if (!regla.inicio.toString().equals(previa.getString(0)) || !regla.frecuencia.name().equals(previa.getString(1)))
+                    datos.put("siguiente", 0);
+            }
+            db.update("recurrencias", datos, "id=?", new String[]{regla.id});
+        }
+        avisar(contexto);
+    }
+
+    static synchronized void activarRecurrencia(Context contexto, String id, boolean activa, LocalDate hoy) {
+        SQLiteDatabase db = db(contexto);
+        for (Recurrencia regla : consultarRecurrencias(db, false)) {
+            if (!id.equals(regla.id)) continue;
+            ContentValues datos = new ContentValues();
+            datos.put("activa", activa ? 1 : 0);
+            if (activa) {
+                long indice = regla.frecuencia.primerIndiceDesde(regla.inicio, hoy);
+                datos.put("siguiente", Math.max(indice, regla.siguiente));
+            }
+            db.update("recurrencias", datos, "id=?", new String[]{id});
+            avisar(contexto);
+            return;
+        }
+    }
+
+    static synchronized int procesarRecurrencias(Context contexto, LocalDate hoy) {
+        SQLiteDatabase db = db(contexto);
+        int generadas = 0;
+        int procesadas = 0;
+        db.beginTransaction();
+        try {
+            for (Recurrencia regla : consultarRecurrencias(db, true)) {
+                long anterior = regla.siguiente;
+                long siguiente = anterior;
+                int omitidos = regla.omitidos;
+                while (procesadas < 200 && !Thread.currentThread().isInterrupted()) {
+                    LocalDate fecha = regla.frecuencia.fecha(regla.inicio, siguiente);
+                    if (fecha.isAfter(hoy) || (regla.hasta != null && fecha.isAfter(regla.hasta))) break;
+                    siguiente++;
+                    procesadas++;
+                    if (existe(db, "meses_cerrados", "mes", YearMonth.from(fecha).toString())) {
+                        omitidos++;
+                        continue;
+                    }
+                    try (Cursor anteriorGenerado = db.rawQuery(
+                            "SELECT 1 FROM ocurrencias_recurrentes WHERE recurrencia_id=? AND fecha=?",
+                            new String[]{regla.id, fecha.toString()})) {
+                        if (anteriorGenerado.moveToFirst()) continue;
+                    }
+                    generarOcurrencia(db, regla, fecha, hoy);
+                    generadas++;
+                }
+                if (siguiente != anterior) {
+                    ContentValues valores = new ContentValues();
+                    valores.put("siguiente", siguiente);
+                    valores.put("omitidos", omitidos);
+                    db.update("recurrencias", valores, "id=?", new String[]{regla.id});
+                }
+                if (procesadas >= 200 || Thread.currentThread().isInterrupted()) break;
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (procesadas > 0) avisar(contexto);
+        return generadas;
+    }
+
+    private static void generarOcurrencia(SQLiteDatabase db, Recurrencia regla, LocalDate fecha, LocalDate hoy) {
+        String cuenta = regla.cuenta;
+        if (cuenta != null && (!CuentasLocales.esActiva(db, cuenta)
+                || !regla.moneda.equals(CatalogoLocal.monedaCuenta(db, cuenta)))) cuenta = null;
+        boolean ingreso = "ingreso".equals(regla.tipo);
+        boolean puedeConfirmar = regla.confirmar && cuenta != null && fecha.equals(hoy);
+        if (puedeConfirmar && CatalogoLocal.COP.equals(regla.moneda) && !ingreso
+                && existe(db, "cierres_anuales", "anio", String.valueOf(fecha.getYear()))) puedeConfirmar = false;
+        String estado = puedeConfirmar ? "completo" : cuenta == null ? "parcial" : "por_confirmar";
+        String id = insertarManual(db, regla.tipo, fecha, regla.montoCent, ingreso ? null : cuenta,
+            ingreso ? cuenta : null, regla.categoria, regla.nombre, estado, null, 0L, "", "");
+        CatalogoLocal.guardarMonedaMovimiento(db, id, regla.moneda);
+        db.execSQL("INSERT INTO ocurrencias_recurrentes(recurrencia_id,fecha,movimiento_id) VALUES(?,?,?)",
+            new String[]{regla.id, fecha.toString(), id});
+        if (regla.origen != null) {
+            db.execSQL("INSERT OR IGNORE INTO etiquetas_movimiento(movimiento_id,etiqueta_id) "
+                + "SELECT ?,etiqueta_id FROM etiquetas_movimiento WHERE movimiento_id=?", new String[]{id, regla.origen});
+        }
     }
 
     static final class EntradaLote {

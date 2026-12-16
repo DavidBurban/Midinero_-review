@@ -1,8 +1,8 @@
 # Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.15 usa
-SQLite 14 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
+`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.20 usa
+SQLite 15 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
 distribuida usa SQLite 13.
 Estable migra desde SQLite 4 y Review desde SQLite 12. En una primera
 apertura desde 0.7.1 se importa el registro anterior una sola vez.
@@ -121,7 +121,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.15 | 41 |
+| Review | `co.registro.movimientos.prueba` | 1.7.20 | 43 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -150,6 +150,7 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.13 Review | Pantalla de apoyo con Dale! y Bancolombia, datos copiables y visor y guardado de QR al incorporar el PNG original. |
 | 1.7.14 Review | Importación CSV con vista previa y cuatro widgets en Android. |
 | 1.7.15 Review | Etiquetas de movimientos, administración, búsqueda y transporte mediante CSV y SQLite. |
+| 1.7.20 Review | Cuatro apariencias, acceso directo a Presupuestos y recurrencias locales. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
@@ -187,15 +188,15 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.15 en GitHub
+## Publicar Review 1.7.20 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.15` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.15** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.15-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+2. Usa la etiqueta `v1.7.20` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.20** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.20-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.15
-debe mostrar compilación 41 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.20
+debe mostrar compilación 43 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 
@@ -472,3 +473,11 @@ prioridad. El valor de referencia procede de un proyecto de resolución.
 - Los depósitos de bajo monto conservan la estimación de 65 UVT y el aviso de 210,50 UVT. La marca de 350 UVT se ofrece en los productos en COP que la admiten. Es una estimación local.
 - Las compras con tarjeta de crédito no generan una estimación GMF. El cupo usado se calcula con la deuda registrada y el disponible con el cupo que configures en la cuenta.
 - SQLite 12, las vigencias UVT y Estable 1.4 se conservan. Review usa el código 35 para permitir instalar el cierre encima de la compilación 34.
+
+
+## Continuar el proyecto en otro entorno
+
+El documento [Continuidad de Mi Dinero](CONTINUIDAD.md) recoge los puntos de
+entrada, las pruebas, la compatibilidad de datos y el estado de la comparación
+funcional con MonAi. Abre la raíz del ZIP en Android Studio o clona el
+repositorio y abre la carpeta que contiene `settings.gradle`.

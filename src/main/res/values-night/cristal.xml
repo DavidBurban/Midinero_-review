@@ -7,4 +7,12 @@
         <item name="android:colorAccent">#7DD3FC</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
+    <style name="TemaJade" parent="TemaCristal">
+        <item name="android:colorAccent">#A9E7C5</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+    <style name="TemaCoral" parent="TemaCristal">
+        <item name="android:colorAccent">#FFBFCF</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
 </resources>

@@ -31,7 +31,8 @@ import android.view.animation.DecelerateInterpolator;
 
 final class EstiloCristal {
     final boolean oscuro;
-    final boolean azul;
+    final ExperienciaVisual experiencia;
+    final boolean moderna;
     final int tinta;
     final int gris;
     final int verde;
@@ -45,22 +46,30 @@ final class EstiloCristal {
     final int sobrePrimario;
     private final Activity contexto;
 
-    EstiloCristal(Activity contexto, boolean azul) {
+    EstiloCristal(Activity contexto, ExperienciaVisual experiencia) {
         this.contexto = contexto;
-        this.azul = azul;
+        this.experiencia = experiencia;
+        moderna = experiencia.moderna;
         oscuro = (contexto.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
-        tinta = azul ? (oscuro ? 0xffedf6ff : 0xff102748) : (oscuro ? 0xfff0f6e9 : 0xff17291f);
-        gris = azul ? (oscuro ? 0xffafc7e5 : 0xff324f78) : (oscuro ? 0xffb6c5b7 : 0xff4c6255);
-        verde = azul ? (oscuro ? 0xff7dd3fc : 0xff1646a6) : (oscuro ? 0xffb8e6ae : 0xff176146);
-        rojo = azul ? (oscuro ? 0xffff8da1 : 0xff9f163f) : (oscuro ? 0xfff8c0a4 : 0xff934b31);
-        ambar = azul ? (oscuro ? 0xfffbbf24 : 0xff874700) : (oscuro ? 0xffffc57c : 0xff835000);
-        papel = azul ? (oscuro ? 0xff061326 : 0xffd6e9ff) : (oscuro ? 0xff151f19 : 0xfff5f6ed);
-        superficie = azul ? (oscuro ? 0xff142f52 : 0xffecf6ff) : (oscuro ? 0xff202e25 : 0xfffdfdf8);
-        menta = azul ? (oscuro ? 0xff164473 : 0xffc8e6ff) : (oscuro ? 0xff283d2e : 0xffe4efda);
-        arena = azul ? (oscuro ? 0xff2e3155 : 0xffe7e5ff) : (oscuro ? 0xff3b3028 : 0xfff4e8d8);
-        primario = azul ? (oscuro ? 0xff8ac8ff : 0xff1d4ed8) : (oscuro ? 0xffc2eab2 : 0xff1b503b);
-        sobrePrimario = azul ? 0xffffffff : (oscuro ? 0xff183322 : 0xffffffff);
+        boolean azul = experiencia == ExperienciaVisual.AZUL;
+        boolean rojoTema = experiencia == ExperienciaVisual.ROJA;
+        tinta = rojoTema ? tono(0xffffedf2, 0xff391729) : azul ? tono(0xffedf6ff, 0xff102748) : tono(0xfff0f6e9, 0xff17291f);
+        gris = rojoTema ? tono(0xffe5b9c5, 0xff73465a) : azul ? tono(0xffafc7e5, 0xff324f78) : tono(0xffb6c5b7, 0xff4c6255);
+        verde = rojoTema ? tono(0xffffbfcf, 0xff8b1d48) : azul ? tono(0xff7dd3fc, 0xff1646a6) : tono(0xffb8e6ae, 0xff176146);
+        rojo = rojoTema ? tono(0xffffb898, 0xffa34a1b) : azul ? tono(0xffff8da1, 0xff9f163f) : tono(0xfff8c0a4, 0xff934b31);
+        ambar = azul ? tono(0xfffbbf24, 0xff874700) : tono(0xffffc57c, 0xff835000);
+        papel = rojoTema ? tono(0xff250e1a, 0xffffe8ee) : azul ? tono(0xff061326, 0xffd6e9ff) : tono(0xff151f19, 0xfff5f6ed);
+        superficie = rojoTema ? tono(0xff442036, 0xfffff5f7) : azul ? tono(0xff142f52, 0xffecf6ff) : tono(0xff202e25, 0xfffdfdf8);
+        menta = rojoTema ? tono(0xff63324d, 0xfffbd8e5) : azul ? tono(0xff1f4d80, 0xffc8e6ff) : tono(0xff283d2e, 0xffe4efda);
+        arena = rojoTema ? tono(0xff563729, 0xffffe7d7) : azul ? tono(0xff2e3155, 0xffe7e5ff) : tono(0xff3b3028, 0xfff4e8d8);
+        primario = rojoTema ? tono(0xffad3763, 0xff981c4a) : azul ? tono(0xff2552b6, 0xff1d4ed8)
+            : moderna ? tono(0xff216854, 0xff12604b) : tono(0xffc2eab2, 0xff1b503b);
+        sobrePrimario = moderna ? Color.WHITE : tono(0xff183322, Color.WHITE);
+    }
+
+    private int tono(int noche, int dia) {
+        return oscuro ? noche : dia;
     }
 
     private int dp(int cantidad) {
@@ -87,8 +96,8 @@ final class EstiloCristal {
         ventana.getDecorView().setSystemUiVisibility(banderas);
 
         FrameLayout marco = new FrameLayout(contexto);
-        if (azul) {
-            FondoLiquidoDrawable fondo = new FondoLiquidoDrawable(oscuro);
+        if (moderna) {
+            FondoLiquidoDrawable fondo = new FondoLiquidoDrawable(oscuro, experiencia);
             marco.setBackground(fondo);
             fondo.vincular(marco);
         } else marco.setBackgroundColor(papel);
@@ -114,18 +123,22 @@ final class EstiloCristal {
     }
 
     Drawable balance() {
-        return vidrio(30, oscuro ? 0x80091e42 : 0x990f2d5c, false);
+        switch (experiencia) {
+            case ROJA: return vidrio(30, tono(0xbb49152f, 0xd485214d));
+            case VERDE: return vidrio(30, tono(0xbb0f392b, 0xd41a624c));
+            default: return vidrio(30, tono(0xbb091e42, 0xd4103670));
+        }
     }
 
     Drawable tarjetaLectura() {
-        if (azul) return vidrio(24, oscuro ? 0x441b3969 : 0x8cffffff, false);
+        if (moderna) return vidrioConTinte(24, tono(0x92202020, 0x9fffffff), false);
         GradientDrawable tarjeta = relleno(24, superficie);
         tarjeta.setStroke(dp(1), separador());
         return tarjeta;
     }
 
     Drawable superficieAsistente(boolean leve) {
-        if (azul) return vidrio(28, oscuro ? 0x66122550 : 0x88ffffff, false);
+        if (moderna) return vidrioConTinte(30, leve ? tono(0xc4202020, 0xcdffffff) : tono(0xed202020, 0xeaffffff), !leve);
         int luz = oscuro ? (leve ? 0x6639553e : 0xef344c3a) : (leve ? 0xcccfe3c7 : 0xfafffff9);
         int base = oscuro ? 0xee22382d : 0xe0e0edda;
         GradientDrawable cristal = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{luz, base});
@@ -135,23 +148,27 @@ final class EstiloCristal {
     }
 
     int separador() {
-        return azul ? (oscuro ? 0xff335480 : 0xffb7d4f4) : (oscuro ? 0xff34463a : 0xffdce4d7);
+        switch (experiencia) {
+            case AZUL: return tono(0xff335480, 0xffb7d4f4);
+            case ROJA: return tono(0xff694057, 0xffebc9d8);
+            default: return tono(0xff34463a, 0xffdce4d7);
+        }
     }
 
     Drawable vidrio(int radio) {
-        return vidrio(radio, oscuro ? 0x26ffffff : 0x5cffffff, false);
+        return vidrio(radio, tono(0x26ffffff, 0x5cffffff));
     }
 
     Drawable boton(int radio, boolean principal) {
-        if (azul) {
-            Drawable cara = vidrio(radio, principal ? 0xf01d4ed8 : (oscuro ? 0x26ffffff : 0x52ffffff), false);
-            return new RippleDrawable(ColorStateList.valueOf(0x30bae6fd), cara, relleno(radio, Color.WHITE));
+        if (moderna) {
+            Drawable cara = vidrio(radio, principal ? primario : tono(0x26ffffff, 0x52ffffff));
+            return new RippleDrawable(ColorStateList.valueOf(0x2cffffff), cara, relleno(radio, Color.WHITE));
         }
         return botonSolido(radio, principal ? primario : superficie);
     }
 
     Drawable acceso(boolean seleccionado) {
-        return botonSolido(16, seleccionado ? menta : Color.TRANSPARENT);
+        return botonSolido(moderna ? 24 : 16, seleccionado ? menta : Color.TRANSPARENT);
     }
 
     Drawable flecha(int area, int circulo) {
@@ -174,26 +191,34 @@ final class EstiloCristal {
         return forma;
     }
 
-    private Drawable vidrio(int radio, int tinte, boolean esmeralda) {
-        int luz = oscuro ? 0x33ffffff : 0x66ffffff;
-        int[] destellos = azul ? new int[]{0xccbae6fd, 0x55ffffff, 0x99bae6fd} : esmeralda
-            ? new int[]{0xccbef2e2, 0x40ffffff, 0xb3bef2e2}
-            : new int[]{0xf2ffffff, 0x40ffffff, 0xb3ffffff};
+    private Drawable vidrioConTinte(int radio, int tinte, boolean saturado) {
+        int color = tinte;
+        if (oscuro) {
+            int base = saturado ? superficie : papel;
+            color = (tinte & 0xff000000) | (base & 0x00ffffff);
+        }
+        return vidrio(radio, color);
+    }
+
+    private Drawable vidrio(int radio, int tinte) {
+        int luz = tono(0x28ffffff, 0x55ffffff);
+        int borde = moderna ? (menta & 0x00ffffff) | 0xd9000000 : 0xb3ffffff;
         return new LayerDrawable(new Drawable[]{
             relleno(radio, tinte),
-            new Reflejo(dp(radio), 0f, new int[]{luz, oscuro ? 0x0dffffff : 0x18ffffff, 0x00ffffff}),
-            new Reflejo(dp(radio), contexto.getResources().getDisplayMetrics().density * 1.35f, destellos)
+            new Reflejo(dp(radio), 0f, new int[]{luz, 0x0dffffff, 0x00ffffff}),
+            new Reflejo(dp(radio), contexto.getResources().getDisplayMetrics().density, new int[]{0xeaffffff, 0x45ffffff, borde})
         });
     }
 
     void sombra(View vista, int elevacion) {
         vista.setElevation(dp(elevacion));
-        vista.setOutlineAmbientShadowColor(azul ? 0x60408fff : (oscuro ? 0x6050bfa7 : 0x604e7974));
-        vista.setOutlineSpotShadowColor(azul ? 0x453653db : (oscuro ? 0x4542b7a2 : 0x47496d77));
+        int tinte = (verde & 0x00ffffff) | 0x58000000;
+        vista.setOutlineAmbientShadowColor(tinte);
+        vista.setOutlineSpotShadowColor(tinte);
     }
 
     void tacto(View vista) {
-        if (azul) {
+        if (moderna) {
             AnimacionesIos.tacto(vista);
             return;
         }
@@ -213,8 +238,8 @@ final class EstiloCristal {
 
     void dialogo(Window ventana) {
         if (ventana == null) return;
-        int tinte = azul ? (oscuro ? 0xf2193159 : 0xf2edf6ff) : (oscuro ? 0xff203735 : 0xfff4faf7);
-        Drawable flotante = vidrio(28, tinte, false);
+        int tinte = moderna ? superficie : tono(0xff203735, 0xfff4faf7);
+        Drawable flotante = vidrio(28, tinte);
         ventana.setBackgroundDrawable(new InsetDrawable(flotante, dp(14), dp(8), dp(14), dp(8)));
         ventana.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         ventana.setDimAmount(oscuro ? .65f : .40f);

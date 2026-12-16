@@ -7,12 +7,14 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.TextView;
 import java.util.function.LongFunction;
 
 final class AnimacionesIos {
     private static final TimeInterpolator RESORTE = t -> t >= 1f ? 1f
-        : (float) (1d - Math.exp(-6d * t) * Math.cos(11d * t));
+        : (float) (1d - Math.exp(-8d * t) * (Math.cos(10d * t) + .8d * Math.sin(10d * t)));
+    private static final TimeInterpolator ENTRADA = new PathInterpolator(.2f, .72f, .22f, 1f);
 
     private AnimacionesIos() {}
 
@@ -40,15 +42,23 @@ final class AnimacionesIos {
             return;
         }
         vista.animate().translationX(0f).scaleX(1f).scaleY(1f)
-            .setDuration(340).setInterpolator(RESORTE).start();
+            .setDuration(280).setInterpolator(RESORTE).start();
     }
 
     static void expandir(View vista) {
         if (!ValueAnimator.areAnimatorsEnabled()) return;
-        vista.setScaleX(.88f);
-        vista.setScaleY(.88f);
-        vista.setAlpha(0f);
-        vista.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320).setInterpolator(RESORTE).start();
+        vista.animate().cancel();
+        vista.setScaleX(.98f);
+        vista.setScaleY(.98f);
+        vista.setAlpha(.82f);
+        vista.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(250).setInterpolator(ENTRADA).start();
+    }
+
+    static void cambiarPagina(View vista) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        vista.setTranslationY(7 * vista.getResources().getDisplayMetrics().density);
+        vista.setAlpha(.88f);
+        vista.animate().translationY(0f).alpha(1f).setDuration(210).setInterpolator(ENTRADA).start();
     }
 
     static void cifra(TextView vista, long previa, long nueva, LongFunction<String> formato) {

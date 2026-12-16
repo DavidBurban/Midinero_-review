@@ -69,10 +69,11 @@ public final class Inicio extends Activity {
     private static final String NOMBRE_QR_APOYO = "IMG_0553.png";
     private static final String ARCHIVO_QR_APOYO = "donaciones/" + NOMBRE_QR_APOYO;
     private static final int[] COLORES_AZULES = {0xff2563eb, 0xff0284c7, 0xff5865dc, 0xff1680a4, 0xff546fbb};
+    private static final int[] COLORES_ROJOS = {0xffae3158, 0xffd35669, 0xff9d5485, 0xffd57c57, 0xff78466e};
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
     private static final String ACCION_RAPIDA = "co.registro.movimientos.REGISTRO_RAPIDO";
-    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO, ETIQUETAS }
+    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO, ETIQUETAS, RECURRENCIAS, PRESUPUESTOS }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
@@ -113,13 +114,14 @@ public final class Inicio extends Activity {
     private JSONArray datosActividad;
     private final android.os.Handler temporizadorActividad = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable busquedaDiferida = this::representarActividad;
-    private final Runnable cambios = this::mostrar;
+    private final Runnable cambios = this::actualizarMovimientos;
 
     @Override protected void onCreate(Bundle estado) {
-        boolean azul = experiencia().getBoolean("modo_azul", false);
-        setTheme(azul ? R.style.TemaZafiro : R.style.TemaCristal);
+        ExperienciaVisual modo = ExperienciaVisual.guardada(experiencia().getString("tema", null),
+            experiencia().getBoolean("modo_azul", false));
+        setTheme(temaAndroid(modo));
         super.onCreate(estado);
-        cristal = new EstiloCristal(this, azul);
+        cristal = new EstiloCristal(this, modo);
         RespaldoSemanal.programar(this, false);
         Actualizaciones.cancelarTrabajoAnterior(this);
         if (estado != null) {
@@ -198,6 +200,7 @@ public final class Inicio extends Activity {
         Registro.observar(cambios);
         cristal.halos(lienzoVisible, true);
         WidgetsFinanzas.actualizar(this);
+        RecurrenciasAutomaticas.revisar(this);
         Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
             actualizacionPendiente = version;
             mostrarActualizacionPendiente();
@@ -307,7 +310,7 @@ public final class Inicio extends Activity {
         @Override public AlertDialog create() {
             AlertDialog dialogo = super.create();
             cristal.dialogo(dialogo.getWindow());
-            if (cristal.azul) dialogo.setOnShowListener(d -> {
+            if (cristal.moderna) dialogo.setOnShowListener(d -> {
                 if (dialogo.getWindow() != null) AnimacionesIos.expandir(dialogo.getWindow().getDecorView());
             });
             if (privacidad().getBoolean("bloquear_capturas", false) && dialogo.getWindow() != null) {
@@ -378,7 +381,9 @@ public final class Inicio extends Activity {
                 mostrarCompromisos();
                 break;
             case COMPROMISOS:
+            case PRESUPUESTOS:
             case ETIQUETAS:
+            case RECURRENCIAS:
                 herramientas();
                 break;
             default:
@@ -400,6 +405,12 @@ public final class Inicio extends Activity {
 
     private void restaurarPagina(Pagina pagina, String id) {
         switch (pagina) {
+            case PRESUPUESTOS:
+                verPresupuestos();
+                break;
+            case RECURRENCIAS:
+                mostrarRecurrencias();
+                break;
             case ETIQUETAS:
                 mostrarEtiquetas();
                 break;
@@ -622,9 +633,11 @@ public final class Inicio extends Activity {
         LinearLayout ficha = campos();
         texto(ficha, mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", COLOMBIA)), 20, cristal.tinta, true);
         ArrayList<Registro.Presupuesto> presupuestos = Registro.presupuestos(this, mes);
-        AlertDialog ventana = new DialogoPrivado().setTitle("Presupuestos").setView(envolver(ficha))
+        boolean pantallaCompleta = cristal.moderna && esReview();
+        AlertDialog ventana = pantallaCompleta ? null : new DialogoPrivado().setTitle("Presupuestos").setView(envolver(ficha))
             .setNegativeButton("Cerrar", null)
             .setPositiveButton("Añadir límite", (d, w) -> editarPresupuesto(mes, null)).create();
+        if (pantallaCompleta) accionPagina(ficha, "Añadir límite", true, () -> editarPresupuesto(mes, null));
         if (presupuestos.isEmpty()) texto(ficha, "Añade un límite para una categoría de gastos de este mes.",
             15, cristal.gris, false);
         boolean discreto = privacidad().getBoolean("ocultar_montos", false);
@@ -640,11 +653,12 @@ public final class Inicio extends Activity {
                 texto(tarjeta, porcentaje + "% utilizado", 13, color, false);
             }
             tarjeta.addView(accion("Editar límite", false, () -> {
-                ventana.dismiss();
+                if (ventana != null) ventana.dismiss();
                 editarPresupuesto(mes, p);
             }));
         }
-        ventana.show();
+        if (pantallaCompleta) mostrarPagina(Pagina.PRESUPUESTOS, "", "Presupuestos", ficha);
+        else ventana.show();
     }
 
     private LinearLayout panel(LinearLayout padre) {
@@ -664,7 +678,7 @@ public final class Inicio extends Activity {
         barra.setMax(100);
         barra.setProgress(Math.min(100, porcentaje));
         barra.setProgressTintList(ColorStateList.valueOf(color));
-        barra.setProgressBackgroundTintList(ColorStateList.valueOf(cristal.azul ? 0x552563eb : (cristal.oscuro ? 0x42ffffff : 0x25005242)));
+        barra.setProgressBackgroundTintList(ColorStateList.valueOf(cristal.moderna ? (cristal.verde & 0x00ffffff) | 0x32000000 : (cristal.oscuro ? 0x42ffffff : 0x25005242)));
         barra.setContentDescription("Presupuesto utilizado: " + porcentaje + " por ciento");
         padre.addView(barra, new LinearLayout.LayoutParams(-1, dp(12)));
     }
@@ -958,6 +972,11 @@ public final class Inicio extends Activity {
         }
     }
 
+    private void actualizarMovimientos() {
+        mostrar();
+        if (paginaActual == Pagina.RECURRENCIAS) mostrarRecurrencias();
+    }
+
     private void mostrar() {
         contenido.removeAllViews();
         if (!CatalogoLocal.COP.equals(monedaSeleccionada) && !CatalogoLocal.monedas(this).contains(monedaSeleccionada)) {
@@ -977,10 +996,10 @@ public final class Inicio extends Activity {
         if (!filtroBanco.isEmpty() && !entidades.contains(filtroBanco)) filtroBanco = "";
 
         encabezadoPortada();
-        if (!cristal.azul) barraAsistente();
+        if (!cristal.moderna) barraAsistente();
         String nombreMes = mesSeleccionado.format(DateTimeFormatter.ofPattern("MMMM uuuu", COLOMBIA));
         presentarBalance(resumenMes, nombreMes);
-        if (cristal.azul) sugerenciasPortada();
+        if (cristal.moderna) sugerenciasPortada();
         disponibilidadPortada();
         totalCuentas();
         adelantoGastos(resumenMes.gastosCent);
@@ -1117,7 +1136,7 @@ public final class Inicio extends Activity {
         LinearLayout marco = campos();
         int margen = margenPortada();
         boolean ampliada = accesosEnColumna();
-        if (cristal.azul) {
+        if (cristal.moderna) {
             marco.setPadding(margen, dp(4), margen, dp(6));
             marco.setClipChildren(false);
             marco.setClipToPadding(false);
@@ -1137,21 +1156,21 @@ public final class Inicio extends Activity {
             }
         }
         LinearLayout barra = fila(marco);
-        if (cristal.azul) {
+        if (cristal.moderna) {
             barra.setBackground(cristal.superficieAsistente(false));
-            cristal.sombra(barra, 3);
-            barra.setPadding(dp(4), dp(3), dp(4), dp(3));
+            barra.setPadding(dp(8), dp(5), dp(8), dp(5));
+            barra.setGravity(Gravity.CENTER_VERTICAL);
         } else barra.setPadding(margen / 2, dp(6), margen / 2, dp(4));
 
         colocarDestino(barra, "Inicio", IconoPortada.Tipo.INICIO, seleccion == Pagina.INICIO, () -> {
-            if (paginaActual != Pagina.INICIO) volverInicio();
+            if (paginaActual != Pagina.INICIO) navegarA(this::volverInicio);
             else if (android.animation.ValueAnimator.areAnimatorsEnabled()) pantalla.smoothScrollTo(0, 0);
             else pantalla.scrollTo(0, 0);
         });
         colocarDestino(barra, "Cuentas", IconoPortada.Tipo.FONDOS, seleccion == Pagina.CUENTAS, () -> {
-            if (paginaActual != Pagina.CUENTAS) mostrarCuentas();
+            if (paginaActual != Pagina.CUENTAS) navegarA(this::mostrarCuentas);
         });
-        if (!ampliada && !cristal.azul) {
+        if (!ampliada && !cristal.moderna) {
             LinearLayout centro = columna(barra);
             centro.setGravity(Gravity.CENTER);
             ImageView agregar = accesoConIcono(IconoPortada.Tipo.SUMAR, "Añadir movimiento",
@@ -1160,12 +1179,27 @@ public final class Inicio extends Activity {
             centro.addView(agregar);
         }
         colocarDestino(barra, "Reportes", IconoPortada.Tipo.REPORTES, seleccion == Pagina.REPORTES, () -> {
-            if (paginaActual != Pagina.REPORTES) mostrarReportes(mesSeleccionado);
+            if (paginaActual != Pagina.REPORTES) navegarA(() -> mostrarReportes(mesSeleccionado));
         });
+        if (cristal.moderna && esReview()) {
+            colocarDestino(barra, "Presupuestos", IconoPortada.Tipo.PRESUPUESTO, seleccion == Pagina.PRESUPUESTOS, () -> {
+                if (paginaActual != Pagina.PRESUPUESTOS) navegarA(this::verPresupuestos);
+            });
+        }
         colocarDestino(barra, "Ajustes", IconoPortada.Tipo.AJUSTES, seleccion == Pagina.AJUSTES, () -> {
-            if (paginaActual != Pagina.AJUSTES) ajustes();
+            if (paginaActual != Pagina.AJUSTES) navegarA(this::ajustes);
         });
         return marco;
+    }
+
+    private void navegarA(Runnable destino) {
+        volverACuenta = "";
+        volverAHistorial = "";
+        destino.run();
+    }
+
+    private boolean esReview() {
+        return getPackageName().endsWith(".prueba");
     }
 
     private void colocarDestino(LinearLayout fila, String nombre, IconoPortada.Tipo icono,
@@ -1181,8 +1215,17 @@ public final class Inicio extends Activity {
         etiqueta.setGravity(Gravity.CENTER);
         etiqueta.setPadding(0, dp(3), 0, 0);
         etiqueta.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        etiqueta.setMaxLines(1);
+        etiqueta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (cristal.moderna && esReview() && accesosEnColumna()) etiqueta.setVisibility(View.GONE);
         activarAcceso(celda, nombre, seleccionado, accion);
-        fila.addView(celda, new LinearLayout.LayoutParams(0, -2, 1));
+        celda.setTooltipText(nombre);
+        LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (cristal.moderna) {
+            espacio.leftMargin = dp(2);
+            espacio.rightMargin = dp(2);
+        }
+        fila.addView(celda, espacio);
     }
 
     private int margenPortada() {
@@ -1260,14 +1303,31 @@ public final class Inicio extends Activity {
         ficha.setPadding(margen, dp(12), margen, dp(24));
         lectura = envolver(ficha);
         marco.addView(lectura, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (cristal.azul && (pagina == Pagina.CUENTAS || pagina == Pagina.REPORTES || pagina == Pagina.AJUSTES)) {
-            marco.addView(navegacionPortada(pagina), new LinearLayout.LayoutParams(-1, -2));
+        Pagina destino = destinoNavegacion(pagina);
+        if (cristal.moderna && destino != null) {
+            marco.addView(navegacionPortada(destino), new LinearLayout.LayoutParams(-1, -2));
         }
         presentarLienzo(cristal.pagina(marco));
-        if (cristal.azul) AnimacionesIos.expandir(ficha);
+        if (cristal.moderna) AnimacionesIos.cambiarPagina(lectura);
         if (pagina == Pagina.AJUSTES && posicionAjustes > 0) {
             ScrollView ajustes = lectura;
             ajustes.post(() -> ajustes.scrollTo(0, posicionAjustes));
+        }
+    }
+
+    private Pagina destinoNavegacion(Pagina pagina) {
+        switch (pagina) {
+            case CUENTAS: case REPORTES: case AJUSTES: case PRESUPUESTOS:
+                return pagina;
+            case CUENTA: case HISTORIAL_CUENTA:
+                return esReview() ? Pagina.CUENTAS : null;
+            case HERRAMIENTAS: case COMPROMISOS: case COMPROMISO: case ALCANCIAS:
+            case ASISTENTE: case ETIQUETAS: case RECURRENCIAS:
+                return esReview() ? Pagina.INICIO : null;
+            case APP: case DIRECTORIO: case APOYO:
+                return esReview() ? Pagina.AJUSTES : null;
+            default:
+                return null;
         }
     }
 
@@ -1360,6 +1420,10 @@ public final class Inicio extends Activity {
 
     private void botonesAsistente(LinearLayout fila, EditText entrada, Runnable enviar) {
         Button enviarBoton = accion("↑", true, enviar);
+        if (cristal.moderna) {
+            enviarBoton.setBackground(cristal.boton(24, true));
+            enviarBoton.setPadding(0, 0, 0, 0);
+        }
         enviarBoton.setTextSize(23);
         enviarBoton.setContentDescription("Enviar al asistente");
         enviarBoton.setTooltipText("Enviar");
@@ -1677,7 +1741,7 @@ public final class Inicio extends Activity {
         String ritmo = ritmoAsistente(hoy);
         TextView cifra = texto(tarjeta, monto, 17, cristal.tinta, true);
         Long previo = cifrasPortada.put("diario", estimacion.diario);
-        if (cristal.azul && !privacidad().getBoolean("ocultar_montos", false)) {
+        if (cristal.moderna && !privacidad().getBoolean("ocultar_montos", false)) {
             AnimacionesIos.cifra(cifra, previo == null ? 0L : previo, estimacion.diario,
                 v -> "Disponible diario · " + totalVisible(v));
         }
@@ -1857,23 +1921,34 @@ public final class Inicio extends Activity {
             .setView(envolver(lista)).setNegativeButton("Ahora no", null).create();
         selectorExperiencia = dialogo;
         dialogo.setOnDismissListener(d -> selectorExperiencia = null);
-        for (boolean azul : new boolean[]{false, true}) {
-            EstiloCristal muestra = new EstiloCristal(this, azul);
-            LinearLayout tarjeta = tarjetaPagina(lista, 15);
-            String nombre = azul ? "Nueva Experiencia Liquid Glass (Azul iOS 26)" : "Versión Clásica (Verde Original)";
-            texto(tarjeta, nombre, 17, muestra.verde, true);
-            activarAcceso(tarjeta, nombre, cristal.azul == azul, () -> {
+        ExperienciaVisual[] opciones = esReview() ? ExperienciaVisual.values()
+            : new ExperienciaVisual[]{ExperienciaVisual.CLASICA, ExperienciaVisual.AZUL};
+        for (ExperienciaVisual modo : opciones) {
+            EstiloCristal muestra = new EstiloCristal(this, modo);
+            LinearLayout tarjeta = tarjetaPagina(lista, 10);
+            texto(tarjeta, modo.titulo, 17, muestra.verde, true);
+            texto(tarjeta, modo.descripcion, 13, muestra.gris, false);
+            activarAcceso(tarjeta, modo.titulo, cristal.experiencia == modo, () -> {
                 experiencia().edit().putBoolean("recordar_modo_interfaz", recordar.isChecked())
-                    .putBoolean("modo_azul", azul).apply();
+                    .putString("tema", modo.name()).putBoolean("modo_azul", modo == ExperienciaVisual.AZUL).apply();
                 dialogo.dismiss();
-                if (cristal.azul != azul) cambiarExperiencia(azul);
+                if (cristal.experiencia != modo) cambiarExperiencia(modo);
             });
-            tarjeta.setBackground(azul ? muestra.superficieAsistente(false) : muestra.tarjetaLectura());
+            tarjeta.setBackground(modo.moderna ? muestra.superficieAsistente(false) : muestra.tarjetaLectura());
         }
         dialogo.show();
     }
 
-    private void cambiarExperiencia(boolean azul) {
+    private static int temaAndroid(ExperienciaVisual modo) {
+        switch (modo) {
+            case AZUL: return R.style.TemaZafiro;
+            case VERDE: return R.style.TemaJade;
+            case ROJA: return R.style.TemaCoral;
+            default: return R.style.TemaCristal;
+        }
+    }
+
+    private void cambiarExperiencia(ExperienciaVisual modo) {
         boolean enAjustes = paginaActual == Pagina.AJUSTES;
         if (!enAjustes) posicionInicio = pantalla.getScrollY();
         else posicionAjustes = lectura.getScrollY();
@@ -1881,8 +1956,8 @@ public final class Inicio extends Activity {
         entradaPortada = null;
         temporizadorActividad.removeCallbacks(busquedaDiferida);
         cristal.halos(lienzoVisible, false);
-        setTheme(azul ? R.style.TemaZafiro : R.style.TemaCristal);
-        cristal = new EstiloCristal(this, azul);
+        setTheme(temaAndroid(modo));
+        cristal = new EstiloCristal(this, modo);
         crearPortada();
         mostrar();
         entradaPortada.setText(frase);
@@ -1921,31 +1996,42 @@ public final class Inicio extends Activity {
         // El cristal es el fondo de la fila. Solo los controles participan en su medida.
         LinearLayout acciones = new LinearLayout(this);
         acciones.setGravity(Gravity.CENTER_VERTICAL);
-        acciones.setPadding(dp(4), dp(4), dp(4), dp(4));
+        acciones.setPadding(dp(8), dp(5), dp(8), dp(5));
         acciones.setBackground(cristal.superficieAsistente(false));
-        cristal.sombra(acciones, 4);
+        acciones.setClipChildren(true);
+        acciones.setClipToPadding(true);
         entradaPortada = entradaAsistente(acciones);
         botonesAsistente(acciones, entradaPortada, () -> enviarAsistente(entradaPortada, false));
-        acciones.addView(accesoConIcono(IconoPortada.Tipo.IMPORTAR, "Leer recibo o captura", cristal.verde, 48,
-            this::elegirComprobante));
-        acciones.addView(accesoConIcono(IconoPortada.Tipo.SUMAR, "Registro manual", cristal.verde, 48, this::nuevo));
+        ImageView recibo = accesoConIcono(IconoPortada.Tipo.IMPORTAR, "Leer recibo o captura", cristal.verde, 48,
+            this::elegirComprobante);
+        recibo.setBackground(cristal.boton(24, false));
+        ImageView manual = accesoConIcono(IconoPortada.Tipo.SUMAR, "Registro manual", cristal.verde, 48, this::nuevo);
+        manual.setBackground(cristal.boton(24, false));
+        LinearLayout.LayoutParams margen = new LinearLayout.LayoutParams(dp(48), dp(48));
+        margen.setMargins(dp(4), 0, dp(4), 0);
+        acciones.addView(recibo, margen);
+        acciones.addView(manual);
         return acciones;
     }
 
     private void cifraPortada(TextView vista, String clave, long valor) {
         Long previo = cifrasPortada.put(clave, valor);
-        if (!cristal.azul || privacidad().getBoolean("ocultar_montos", false)) return;
+        if (!cristal.moderna || privacidad().getBoolean("ocultar_montos", false)) return;
         AnimacionesIos.cifra(vista, previo == null ? 0L : previo, valor, this::totalVisible);
     }
 
     private int[] coloresReporte() {
-        return cristal.azul ? COLORES_AZULES : COLORES_GASTO;
+        switch (cristal.experiencia) {
+            case AZUL: return COLORES_AZULES;
+            case ROJA: return COLORES_ROJOS;
+            default: return COLORES_GASTO;
+        }
     }
 
     private void encabezadoPortada() {
         LinearLayout encabezado = fila(contenido);
         ImageView logo = new ImageView(this);
-        if (cristal.azul) logo.setImageDrawable(new IconoPortada(IconoPortada.Tipo.FONDOS, cristal.verde));
+        if (cristal.moderna) logo.setImageDrawable(new IconoPortada(IconoPortada.Tipo.FONDOS, cristal.verde));
         else logo.setImageResource(R.mipmap.ic_launcher);
         logo.setBackground(fondo(cristal.menta, 12));
         logo.setClipToOutline(true);
@@ -1965,12 +2051,12 @@ public final class Inicio extends Activity {
     }
 
     private void presentarBalance(Registro.ResumenMensual resumenMes, String nombreMes) {
-        LinearLayout bloque = cristal.azul ? tarjetaPagina(contenido, 12) : contenido;
-        if (cristal.azul) bloque.setBackground(cristal.balance());
+        LinearLayout bloque = cristal.moderna ? tarjetaPagina(contenido, 12) : contenido;
+        if (cristal.moderna) bloque.setBackground(cristal.balance());
         LinearLayout mes = fila(bloque);
-        int tonoBalance = cristal.azul ? 0xfff2f8ff : cristal.tinta;
+        int tonoBalance = cristal.moderna ? 0xfff2f8ff : cristal.tinta;
         mes.setPadding(0, dp(7), 0, 0);
-        texto(columna(mes), capitalizar(nombreMes), 17, cristal.azul ? tonoBalance : cristal.verde, true);
+        texto(columna(mes), capitalizar(nombreMes), 17, cristal.moderna ? tonoBalance : cristal.verde, true);
         Button anteriorMes = botonMes(false);
         anteriorMes.setOnClickListener(v -> cambiarMes(-1));
         mes.addView(anteriorMes);
@@ -1981,12 +2067,12 @@ public final class Inicio extends Activity {
         boolean discreto = privacidad().getBoolean("ocultar_montos", false);
         LinearLayout saldo = fila(bloque);
         LinearLayout rotulo = columna(saldo);
-        texto(rotulo, "Balance del mes", 14, cristal.azul ? tonoBalance : cristal.gris, false);
+        texto(rotulo, "Balance del mes", 14, cristal.moderna ? tonoBalance : cristal.gris, false);
         TextView cifra = texto(rotulo, totalVisible(resumenMes.balanceCent), 46, tonoBalance, true);
         cifra.setLetterSpacing(-.055f);
         cifraPortada(cifra, "balance", resumenMes.balanceCent);
         saldo.addView(accesoConIcono(discreto ? IconoPortada.Tipo.OCULTO : IconoPortada.Tipo.OJO,
-            discreto ? "Mostrar montos" : "Ocultar montos", cristal.azul ? tonoBalance : cristal.verde, 48, () -> {
+            discreto ? "Mostrar montos" : "Ocultar montos", cristal.moderna ? tonoBalance : cristal.verde, 48, () -> {
                 historialAsistente.clear();
                 privacidad().edit().putBoolean("ocultar_montos", !discreto).apply();
                 WidgetsFinanzas.actualizar(this);
@@ -2126,7 +2212,10 @@ public final class Inicio extends Activity {
         enlaceAjustes(enlaces, "Presupuestos", null, this::verPresupuestos);
         enlaceAjustes(enlaces, "Compromisos", null, this::mostrarCompromisos);
         enlaceAjustes(enlaces, "Alcancías", null, this::mostrarAlcancias);
-        if (getPackageName().endsWith(".prueba")) enlaceAjustes(enlaces, "Etiquetas", null, this::mostrarEtiquetas);
+        if (getPackageName().endsWith(".prueba")) {
+            enlaceAjustes(enlaces, "Etiquetas", null, this::mostrarEtiquetas);
+            enlaceAjustes(enlaces, "Recurrencias", null, this::mostrarRecurrencias);
+        }
         mostrarPagina(Pagina.HERRAMIENTAS, "", "Herramientas", ficha);
     }
 
@@ -2275,7 +2364,7 @@ public final class Inicio extends Activity {
                     android.R.attr.progressBarStyleHorizontal);
                 barra.setMax(1000);
                 barra.setProgress((int) Math.min(1000, Math.round(meta.guardado * 1000.0 / meta.objetivo)));
-                barra.setProgressTintList(ColorStateList.valueOf(cristal.azul ? 0xff2563eb : cristal.verde));
+                barra.setProgressTintList(ColorStateList.valueOf(cristal.verde));
                 barra.setProgressBackgroundTintList(ColorStateList.valueOf(cristal.separador()));
                 barra.setContentDescription("Progreso de " + meta.nombre);
                 tarjeta.addView(barra, new LinearLayout.LayoutParams(-1, dp(14)));
@@ -2395,7 +2484,7 @@ public final class Inicio extends Activity {
             texto(desglose, "Sin gastos confirmados en este mes.", 14, cristal.gris, false);
         } else {
             ArrayList<Registro.GastoCategoria> categorias = Registro.gastosPorCategoria(this, mesReporte, monedaSeleccionada);
-            if (cristal.azul && !categorias.isEmpty()) anilloReporte(desglose, categorias, resumen.gastosCent, mesReporte);
+            if (cristal.moderna && !categorias.isEmpty()) anilloReporte(desglose, categorias, resumen.gastosCent, mesReporte);
             else {
                 for (int i = 0; i < categorias.size(); i++) {
                     gastoEnReporte(desglose, categorias.get(i), resumen.gastosCent,
@@ -2544,7 +2633,7 @@ public final class Inicio extends Activity {
         LinearLayout tarjeta = new LinearLayout(this);
         tarjeta.setGravity(Gravity.CENTER_VERTICAL);
         TextView insignia = null;
-        if (cristal.azul) {
+        if (cristal.moderna) {
             android.widget.FrameLayout gestos = new android.widget.FrameLayout(this);
             insignia = new TextView(this);
             insignia.setPadding(dp(12), 0, dp(12), 0);
@@ -2653,7 +2742,8 @@ public final class Inicio extends Activity {
         if (!medio.isEmpty()) texto(datos, "Medio · " + medio, 14, cristal.gris, false);
         String emisor = item.optString("bancoReportante");
         if (!emisor.isEmpty()) texto(datos, "Aviso de " + emisor, 14, cristal.gris, false);
-        if (!canal.isEmpty() && !canal.equals(emisor)) texto(datos, "Registro · " + canal, 14, cristal.gris, false);
+        if (item.optBoolean("recurrente")) texto(datos, "Registro recurrente", 14, cristal.gris, false);
+        else if (!canal.isEmpty() && !canal.equals(emisor)) texto(datos, "Registro · " + canal, 14, cristal.gris, false);
         String gmf = item.optString("gmfEstado");
         if (!gmf.isEmpty()) {
             String estimacion = item.isNull("gmfCent") ? "Por confirmar"
@@ -2698,6 +2788,8 @@ public final class Inicio extends Activity {
         if (!"transferencia".equals(item.optString("tipo")) && item.optString("transferenciaId").isEmpty()
                 && item.isNull("saldoConciliado")) {
             accionPagina(ficha, "Duplicar para hoy", false, () -> duplicarParaHoy(item));
+            if (getPackageName().endsWith(".prueba") && !item.optBoolean("recurrente"))
+                accionPagina(ficha, "Programar repetición", false, () -> editarRecurrencia(null, item));
         }
         String id = item.optString("id");
         if (!cerrado && !Registro.duplicados(this, id).isEmpty()) {
@@ -3577,6 +3669,114 @@ public final class Inicio extends Activity {
         return BigDecimal.valueOf(centavos, 2).stripTrailingZeros().toPlainString();
     }
 
+    private void mostrarRecurrencias() {
+        LinearLayout ficha = campos();
+        ArrayList<Recurrencia> reglas = Registro.recurrencias(this);
+        accionPagina(ficha, "Nueva recurrencia", true, () -> editarRecurrencia(null, null));
+        if (reglas.isEmpty())
+            texto(ficha, "Programa ingresos o gastos que se repiten, como el arriendo o la nómina.",
+                15, cristal.gris, false);
+        for (Recurrencia regla : reglas) {
+            LinearLayout tarjeta = tarjetaPagina(ficha, 14);
+            texto(tarjeta, regla.nombre, 18, cristal.tinta, true);
+            texto(tarjeta, regla.frecuencia + " · "
+                + dinero(BigDecimal.valueOf(regla.montoCent, 2), regla.moneda), 15, cristal.gris, false);
+            String estado = regla.terminada() ? "Finalizada" : regla.activa ? "Próximo registro · " + regla.proximo() : "Pausada";
+            texto(tarjeta, estado, 14, cristal.gris, false);
+            if (regla.omitidos > 0)
+                texto(tarjeta, regla.omitidos + " fechas omitidas en meses cerrados", 13, cristal.gris, false);
+            accionPagina(tarjeta, "Editar recurrencia", false, () -> editarRecurrencia(regla, null));
+            if (!regla.terminada()) {
+                accionPagina(tarjeta, regla.activa ? "Pausar" : "Reanudar", false, () -> {
+                    Registro.activarRecurrencia(this, regla.id, !regla.activa, LocalDate.now(Registro.BOGOTA));
+                    RecurrenciasAutomaticas.revisar(this);
+                    mostrarRecurrencias();
+                });
+            }
+        }
+        mostrarPagina(Pagina.RECURRENCIAS, "", "Recurrencias", ficha);
+    }
+
+    private void editarRecurrencia(Recurrencia previa, JSONObject origen) {
+        LinearLayout ficha = campos();
+        LocalDate hoy = LocalDate.now(Registro.BOGOTA);
+        LocalDate inicio = previa != null ? previa.proximo() : origen != null ? hoy.plusMonths(1) : hoy;
+        LocalDate[] primera = {inicio};
+        LocalDate[] hasta = {previa == null ? null : previa.hasta};
+        boolean ingreso = previa != null ? "ingreso".equals(previa.tipo) : origen != null && origen.optBoolean("ingreso");
+        String plantilla = previa != null ? previa.nombre : origen != null ? origen.optString("motivo") : "";
+        String montoInicial = previa != null ? valorEditable(previa.montoCent)
+            : origen != null ? origen.optString("monto") : "";
+        String cuentaInicial = previa != null ? previa.cuenta : origen == null ? null
+            : origen.optString(ingreso ? "cuentaDestinoId" : "cuentaOrigenId");
+        String categoriaInicial = previa != null ? previa.categoria : origen == null ? null : origen.optString("categoriaId");
+        String monedaInicial = previa != null ? previa.moneda : origen == null ? monedaSeleccionada
+            : origen.optString("moneda", CatalogoLocal.COP);
+        EditText nombre = campo(ficha, "Nombre", plantilla, false);
+        Spinner tipo = selector(ficha, "Tipo de movimiento", Arrays.asList("Gasto", "Ingreso"), ingreso ? 1 : 0);
+        EditText monto = campo(ficha, "Monto", montoInicial, true);
+        ArrayList<Registro.Opcion> cuentas = Registro.cuentas(this);
+        cuentas.add(0, new Registro.Opcion(null, "Sin cuenta asignada"));
+        Spinner cuenta = selector(ficha, "Cuenta", cuentas, indiceOpcion(cuentas, cuentaInicial));
+        EditText moneda = campo(ficha, "Moneda sin cuenta asignada", monedaInicial, false);
+        alSeleccionar(cuenta, () -> moneda.setVisibility(cuenta.getSelectedItemPosition() == 0 ? View.VISIBLE : View.GONE));
+
+        ArrayList<Registro.Opcion> categorias = Registro.categorias(this);
+        categorias.add(0, new Registro.Opcion(null, "Sin categoría"));
+        Spinner categoria = selector(ficha, "Categoría", categorias, indiceOpcion(categorias, categoriaInicial));
+        Recurrencia.Frecuencia frecuenciaInicial = previa == null ? Recurrencia.Frecuencia.MENSUAL : previa.frecuencia;
+        Spinner frecuencia = selector(ficha, "Frecuencia", Arrays.asList(Recurrencia.Frecuencia.values()), frecuenciaInicial.ordinal());
+        Button fecha = accion("Próximo registro · " + primera[0], false, () -> {});
+        fecha.setOnClickListener(v -> seleccionarFecha(primera[0], "Próximo registro", elegida -> {
+            primera[0] = elegida;
+            fecha.setText("Próximo registro · " + elegida);
+        }));
+        ficha.addView(fecha);
+        Button fin = accion(hasta[0] == null ? "Añadir fecha final" : "Fecha final · " + hasta[0], false, () -> {});
+        fin.setOnClickListener(v -> seleccionarFecha(hasta[0] == null ? primera[0] : hasta[0], "Fecha final", elegida -> {
+            hasta[0] = elegida;
+            fin.setText("Fecha final · " + elegida);
+        }));
+        ficha.addView(fin);
+        accionPagina(ficha, "Quitar fecha final", false, () -> {
+            hasta[0] = null;
+            fin.setText("Añadir fecha final");
+        });
+        CheckBox confirmar = new CheckBox(this);
+        confirmar.setText("Confirmar automáticamente al vencimiento");
+        confirmar.setChecked(previa != null && previa.confirmar);
+        ficha.addView(confirmar);
+        texto(ficha, "Los atrasados se dejan pendientes. Solo se generan registros en Mi Dinero.", 14, cristal.gris, false);
+
+        AlertDialog dialogo = new DialogoPrivado().setTitle(previa == null ? "Nueva recurrencia" : "Editar recurrencia")
+            .setView(envolver(ficha)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                Long centavos = MontoRapido.centavos(monto.getText().toString());
+                if (centavos == null || centavos <= 0L) throw new IllegalArgumentException("Escribe un monto mayor que cero.");
+                Registro.Opcion elegida = (Registro.Opcion) cuenta.getSelectedItem();
+                Registro.Opcion categoriaElegida = (Registro.Opcion) categoria.getSelectedItem();
+                Recurrencia.Frecuencia periodo = (Recurrencia.Frecuencia) frecuencia.getSelectedItem();
+                boolean conservarAncla = previa != null && periodo == previa.frecuencia && primera[0].equals(previa.proximo());
+                if (!conservarAncla && primera[0].isBefore(hoy))
+                    throw new IllegalArgumentException("Elige hoy o una fecha futura para comenzar.");
+                if (hasta[0] != null && hasta[0].isBefore(primera[0]))
+                    throw new IllegalArgumentException("La fecha final debe quedar después del inicio o el mismo día.");
+                String codigo = elegida.id == null ? CatalogoLocal.normalizarMoneda(moneda.getText().toString()) : elegida.moneda;
+                Recurrencia regla = new Recurrencia(previa == null ? null : previa.id, origen == null ? null : origen.optString("id"),
+                    nombre.getText().toString().trim(), tipo.getSelectedItemPosition() == 1 ? "ingreso" : "gasto",
+                    elegida.id, categoriaElegida.id, centavos, codigo, periodo,
+                    conservarAncla ? previa.inicio : primera[0], hasta[0], 0, true, confirmar.isChecked(), 0);
+                Registro.guardarRecurrencia(this, regla);
+                dialogo.dismiss();
+                RecurrenciasAutomaticas.revisar(this);
+                mostrarRecurrencias();
+            } catch (IllegalArgumentException | IllegalStateException error) {
+                avisoModal("Revisa la recurrencia", error.getMessage());
+            }
+        });
+    }
+
     private void mostrarCompromisos() {
         LinearLayout ficha = campos();
         ArrayList<Compromiso> lista = Registro.compromisos(this);
@@ -3866,7 +4066,7 @@ public final class Inicio extends Activity {
         enlaceAjustes(datos, "Respaldo y exportación", resumenRespaldoEnAjustes(), this::menuRespaldo);
 
         LinearLayout preferencias = grupoAjustes(ficha, "Preferencias");
-        enlaceAjustes(preferencias, "Apariencia y experiencia", cristal.azul ? "Nueva Azul" : "Clásica Verde",
+        enlaceAjustes(preferencias, "Apariencia y experiencia", cristal.experiencia.titulo,
             this::mostrarSelectorExperiencia);
         enlaceAjustes(preferencias, "Notificaciones", null, this::notificaciones);
         enlaceAjustes(preferencias, "Reglas de avisos", null, this::verAlias);
@@ -4599,9 +4799,9 @@ public final class Inicio extends Activity {
         LinearLayout ficha = campos();
         LinearLayout informacion = tarjetaPagina(ficha, 18);
         ImageView logo = new ImageView(this);
-        if (cristal.azul) logo.setImageDrawable(new IconoPortada(IconoPortada.Tipo.FONDOS, cristal.verde));
+        if (cristal.moderna) logo.setImageDrawable(new IconoPortada(IconoPortada.Tipo.FONDOS, cristal.verde));
         else logo.setImageResource(R.mipmap.ic_launcher);
-        logo.setBackground(fondo(cristal.azul ? cristal.menta : (cristal.oscuro ? 0xff193d38 : 0xffd9ede6), 16));
+        logo.setBackground(fondo(cristal.moderna ? cristal.menta : (cristal.oscuro ? 0xff193d38 : 0xffd9ede6), 16));
         logo.setClipToOutline(true);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         informacion.addView(logo, new LinearLayout.LayoutParams(dp(64), dp(64)));
@@ -4974,7 +5174,7 @@ public final class Inicio extends Activity {
         if (privacidad().getBoolean("bloquear_capturas", false) && calendario.getWindow() != null)
             calendario.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         calendario.show();
-        if (cristal.azul && calendario.getWindow() != null) AnimacionesIos.expandir(calendario.getWindow().getDecorView());
+        if (cristal.moderna && calendario.getWindow() != null) AnimacionesIos.expandir(calendario.getWindow().getDecorView());
     }
 
     private void controlesFecha(LinearLayout caja, Borrador borrador) {

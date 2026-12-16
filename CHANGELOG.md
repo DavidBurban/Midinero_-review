@@ -1,5 +1,27 @@
 # Historial de Mi Dinero
 
+## Review 1.7.20 · código 43
+
+### Añadido
+
+- Cuatro apariencias en Review: Clásica Verde, Azul Liquid Glass, Verde Liquid
+  Glass y Roja Liquid Glass. La elección anterior de Verde o Azul se conserva.
+- Acceso directo a Presupuestos desde la barra inferior de los temas Liquid
+  Glass, disponible junto con Inicio, Cuentas, Reportes y Ajustes.
+- Reglas para ingresos y gastos recurrentes desde Herramientas o desde un
+  movimiento. Se puede elegir frecuencia, fecha final, pausa y confirmación
+  automática al vencimiento. Android revisa las reglas localmente.
+- SQLite 15 guarda cada fecha generada una sola vez y admite respaldos previos.
+
+### Modificado / Mejorado
+
+- Píldoras, controles redondos y transiciones más suaves. El movimiento respeta
+  la configuración de animaciones de Android.
+- Las fechas atrasadas quedan pendientes. Se omiten las fechas de meses
+  cerrados y se conservan las etiquetas del movimiento de origen en cada nuevo
+  registro. Las recurrencias se registran en Mi Dinero. Los pagos se hacen en
+  la entidad financiera.
+
 ## Review 1.7.15 · código 41
 
 ### Añadido
