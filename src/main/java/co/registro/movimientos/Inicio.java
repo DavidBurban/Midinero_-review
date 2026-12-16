@@ -73,7 +73,7 @@ public final class Inicio extends Activity {
     private static final int[] COLORES_GASTO = {0xff98c58b, 0xffe7b28c, 0xffb7ace0, 0xff9cc9d2, 0xffd2bf75};
 
     private static final String ACCION_RAPIDA = "co.registro.movimientos.REGISTRO_RAPIDO";
-    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO, ETIQUETAS, RECURRENCIAS, PRESUPUESTOS }
+    private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO, ETIQUETAS, RECURRENCIAS, PRESUPUESTOS, COLECCIONES, COLECCION }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
     private EditText entradaPortada;
@@ -95,6 +95,7 @@ public final class Inicio extends Activity {
     private String idDetalle = "";
     private String volverACuenta = "";
     private String volverAHistorial = "";
+    private String volverALista = "";
     private String mesPdf = "";
     private String monedaPdf = "";
     private String cuentaCsv = "";
@@ -140,6 +141,7 @@ public final class Inicio extends Activity {
             filtroBanco = estado.getString("filtroBanco", "");
             volverACuenta = estado.getString("volverACuenta", "");
             volverAHistorial = estado.getString("volverAHistorial", "");
+            volverALista = estado.getString("volverALista", "");
             cuentaCsv = estado.getString("cuentaCsv", "");
             mesPdf = estado.getString("mesPdf", "");
             monedaPdf = estado.getString("monedaPdf", "");
@@ -370,7 +372,16 @@ public final class Inicio extends Activity {
             detalleCuenta(cuenta);
             return;
         }
+        if (paginaActual == Pagina.MOVIMIENTO && !volverALista.isEmpty()) {
+            String lista = volverALista;
+            volverALista = "";
+            mostrarColeccion(lista);
+            return;
+        }
         switch (paginaActual) {
+            case COLECCION:
+                mostrarColecciones();
+                break;
             case QR_APOYO:
                 apoyarProyecto();
                 break;
@@ -390,6 +401,7 @@ public final class Inicio extends Activity {
                 break;
             case COMPROMISOS:
             case PRESUPUESTOS:
+            case COLECCIONES:
             case ETIQUETAS:
             case RECURRENCIAS:
                 herramientas();
@@ -401,6 +413,7 @@ public final class Inicio extends Activity {
     }
 
     private void volverInicio() {
+        volverALista = "";
         paginaActual = Pagina.INICIO;
         idDetalle = "";
         lectura = null;
@@ -413,6 +426,12 @@ public final class Inicio extends Activity {
 
     private void restaurarPagina(Pagina pagina, String id) {
         switch (pagina) {
+            case COLECCIONES:
+                mostrarColecciones();
+                break;
+            case COLECCION:
+                mostrarColeccion(id);
+                break;
             case PRESUPUESTOS:
                 verPresupuestos();
                 break;
@@ -496,6 +515,7 @@ public final class Inicio extends Activity {
         estado.putString("filtroBanco", filtroBanco);
         estado.putString("volverACuenta", volverACuenta);
         estado.putString("volverAHistorial", volverAHistorial);
+        estado.putString("volverALista", volverALista);
         estado.putString("cuentaCsv", cuentaCsv);
         estado.putString("mesPdf", mesPdf);
         estado.putString("monedaPdf", monedaPdf);
@@ -1285,6 +1305,7 @@ public final class Inicio extends Activity {
     private void navegarA(Runnable destino) {
         volverACuenta = "";
         volverAHistorial = "";
+        volverALista = "";
         destino.run();
     }
 
@@ -1413,7 +1434,7 @@ public final class Inicio extends Activity {
             case CUENTA: case HISTORIAL_CUENTA:
                 return esReview() ? Pagina.CUENTAS : null;
             case HERRAMIENTAS: case COMPROMISOS: case COMPROMISO: case ALCANCIAS:
-            case ASISTENTE: case ETIQUETAS: case RECURRENCIAS:
+            case ASISTENTE: case ETIQUETAS: case RECURRENCIAS: case COLECCIONES: case COLECCION:
                 return esReview() ? Pagina.INICIO : null;
             case APP: case DIRECTORIO: case APOYO:
                 return esReview() ? Pagina.AJUSTES : null;
@@ -2304,10 +2325,165 @@ public final class Inicio extends Activity {
         enlaceAjustes(enlaces, "Compromisos", null, this::mostrarCompromisos);
         enlaceAjustes(enlaces, "Alcancías", null, this::mostrarAlcancias);
         if (getPackageName().endsWith(".prueba")) {
+            enlaceAjustes(enlaces, "Listas de movimientos", null, this::mostrarColecciones);
             enlaceAjustes(enlaces, "Etiquetas", null, this::mostrarEtiquetas);
             enlaceAjustes(enlaces, "Recurrencias", null, this::mostrarRecurrencias);
         }
         mostrarPagina(Pagina.HERRAMIENTAS, "", "Herramientas", ficha);
+    }
+
+    private void mostrarColecciones() {
+        LinearLayout ficha = campos();
+        accionPagina(ficha, "Nueva lista", true, () -> editarColeccion(null, this::mostrarColeccion));
+        ArrayList<Registro.Opcion> listas = Registro.colecciones(this);
+        if (listas.isEmpty()) texto(ficha, "Reúne los movimientos de un viaje, una casa o un proyecto en una lista.",
+            15, cristal.gris, false);
+        for (Registro.Opcion lista : listas) {
+            enlaceAjustes(tarjetaPagina(ficha, 8), lista.nombre, null, () -> mostrarColeccion(lista.id));
+        }
+        mostrarPagina(Pagina.COLECCIONES, "", "Listas de movimientos", ficha);
+    }
+
+    private void editarColeccion(Registro.Opcion previa, java.util.function.Consumer<String> guardada) {
+        LinearLayout ficha = campos();
+        EditText entrada = campo(ficha, "Nombre de la lista", previa == null ? "" : previa.nombre, false);
+        entrada.setSingleLine(true);
+        AlertDialog dialogo = new DialogoPrivado().setTitle(previa == null ? "Nueva lista" : "Cambiar nombre")
+            .setView(envolver(ficha)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                String id = Registro.guardarColeccion(this, previa == null ? null : previa.id, entrada.getText().toString());
+                dialogo.dismiss();
+                guardada.accept(id);
+            } catch (IllegalArgumentException | IllegalStateException error) {
+                entrada.setError(error.getMessage());
+            }
+        });
+    }
+
+    private void mostrarColeccion(String id) {
+        volverALista = "";
+        Registro.Opcion lista = null;
+        for (Registro.Opcion candidata : Registro.colecciones(this)) {
+            if (id.equals(candidata.id)) {
+                lista = candidata;
+                break;
+            }
+        }
+        if (lista == null) {
+            mostrarColecciones();
+            return;
+        }
+
+        Registro.Opcion actual = lista;
+        LinearLayout ficha = campos();
+        JSONArray items = Registro.movimientosColeccion(this, id);
+        accionPagina(ficha, "Añadir movimientos", true, () -> elegirMovimientosColeccion(actual, mesSeleccionado));
+        LinearLayout acciones = tarjetaPagina(ficha, 8);
+        enlaceAjustes(acciones, "Administrar lista", null, () -> opcionesColeccion(actual, items.length() > 0));
+        for (java.util.Map.Entry<String, Registro.ResumenMensual> total : Registro.resumenColeccion(items).entrySet()) {
+            String moneda = total.getKey();
+            Registro.ResumenMensual resumen = total.getValue();
+            LinearLayout importes = tarjetaPagina(ficha, 8);
+            texto(importes, moneda + " · " + dinero(BigDecimal.valueOf(resumen.balanceCent, 2), moneda), 18, cristal.tinta, true);
+            texto(importes, "Ingresos " + dinero(BigDecimal.valueOf(resumen.ingresosCent, 2), moneda) + " · Gastos "
+                + dinero(BigDecimal.valueOf(resumen.gastosCent, 2), moneda), 14, cristal.gris, false);
+            if (resumen.pendientes > 0) texto(importes, resumen.pendientes + " por confirmar", 13, cristal.ambar, false);
+        }
+        if (items.length() == 0) texto(ficha, "Selecciona movimientos existentes para empezar.", 15, cristal.gris, false);
+        LinearLayout filas = null;
+        String diaAnterior = "";
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            String dia = item.optString("fechaCivil");
+            if (!dia.equals(diaAnterior) || filas == null) {
+                texto(ficha, LocalDate.parse(dia).format(DateTimeFormatter.ofPattern("d MMM uuuu", COLOMBIA)),
+                    13, cristal.gris, true);
+                filas = tarjetaPagina(ficha, 4);
+                diaAnterior = dia;
+            } else separador(filas);
+            movimiento(filas, item);
+        }
+        mostrarPagina(Pagina.COLECCION, id, actual.nombre, ficha);
+    }
+
+    private void opcionesColeccion(Registro.Opcion lista, boolean tieneMovimientos) {
+        String[] opciones = tieneMovimientos ? new String[]{"Cambiar nombre", "Eliminar lista", "Compartir CSV de esta lista"}
+            : new String[]{"Cambiar nombre", "Eliminar lista"};
+        new DialogoPrivado().setTitle(lista.nombre).setItems(opciones, (d, w) -> {
+            if (w == 0) editarColeccion(lista, this::mostrarColeccion);
+            else if (w == 1) new DialogoPrivado().setTitle("¿Eliminar esta lista?")
+                .setMessage("Los movimientos seguirán en Actividad.")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Eliminar lista", (x, y) -> {
+                    Registro.eliminarColeccion(this, lista.id);
+                    mostrarColecciones();
+                }).show();
+            else compartirExportacion("MiDinero-lista-" + LocalDate.now(Registro.BOGOTA) + ".csv",
+                "text/csv", null, null, lista.id);
+        }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void elegirMovimientosColeccion(Registro.Opcion lista, YearMonth mes) {
+        JSONArray todos = Registro.listaMes(this, mes);
+        JSONArray actuales = Registro.movimientosColeccion(this, lista.id);
+        java.util.Set<String> yaEstan = new java.util.HashSet<>();
+        for (int i = 0; i < actuales.length(); i++) yaEstan.add(actuales.optJSONObject(i).optString("id"));
+        ArrayList<JSONObject> candidatos = new ArrayList<>();
+        ArrayList<String> nombres = new ArrayList<>();
+        for (int i = 0; i < todos.length(); i++) {
+            JSONObject item = todos.optJSONObject(i);
+            if (yaEstan.contains(item.optString("id"))) continue;
+            String nombre = item.optString("motivo");
+            if (nombre.isEmpty()) nombre = tipoVisible(item);
+            nombres.add(item.optString("fechaCivil") + " · " + nombre + " · "
+                + dinero(new BigDecimal(item.optString("monto")), item.optString("moneda", CatalogoLocal.COP)));
+            candidatos.add(item);
+        }
+        java.util.Set<String> seleccion = new java.util.HashSet<>();
+        AlertDialog.Builder opciones = new DialogoPrivado()
+            .setTitle("Añadir movimientos · " + mes.format(DateTimeFormatter.ofPattern("MMMM uuuu", COLOMBIA)))
+            .setNeutralButton("Elegir mes", (d, w) -> seleccionarFecha(mes.atDay(1), "Mes de los movimientos",
+                elegida -> elegirMovimientosColeccion(lista, YearMonth.from(elegida))))
+            .setNegativeButton("Cancelar", null);
+        if (candidatos.isEmpty()) opciones.setMessage("No hay movimientos para añadir de este mes.");
+        else opciones.setMultiChoiceItems(nombres.toArray(new String[0]), null, (d, w, marcado) -> {
+            String id = candidatos.get(w).optString("id");
+            if (marcado) seleccion.add(id); else seleccion.remove(id);
+        }).setPositiveButton("Añadir", (d, w) -> {
+            Registro.agregarAColeccion(this, lista.id, seleccion);
+            mostrarColeccion(lista.id);
+        });
+        opciones.show();
+    }
+
+    private void editarColeccionesMovimiento(JSONObject item) {
+        ArrayList<Registro.Opcion> listas = Registro.colecciones(this);
+        String movimiento = item.optString("id");
+        if (listas.isEmpty()) {
+            editarColeccion(null, id -> {
+                Registro.agregarAColeccion(this, id, java.util.Collections.singleton(movimiento));
+                JSONObject actualizado = Registro.detalle(this, movimiento);
+                if (actualizado != null) detalleMovimiento(actualizado);
+                else volver();
+            });
+            return;
+        }
+        java.util.Set<String> seleccion = Registro.coleccionesMovimiento(this, movimiento);
+        String[] nombres = new String[listas.size()];
+        boolean[] marcadas = new boolean[listas.size()];
+        for (int i = 0; i < listas.size(); i++) {
+            nombres[i] = listas.get(i).nombre;
+            marcadas[i] = seleccion.contains(listas.get(i).id);
+        }
+        new DialogoPrivado().setTitle("Listas del movimiento").setMultiChoiceItems(nombres, marcadas, (d, w, marcado) -> {
+            String id = listas.get(w).id;
+            if (marcado) seleccion.add(id); else seleccion.remove(id);
+        }).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", (d, w) -> {
+            Registro.actualizarColecciones(this, movimiento, seleccion);
+            JSONObject actualizado = Registro.detalle(this, movimiento);
+            if (actualizado != null) detalleMovimiento(actualizado);
+            else volver();
+        }).show();
     }
 
     private void mostrarEtiquetas() {
@@ -2791,6 +2967,7 @@ public final class Inicio extends Activity {
     }
 
     private void detalleMovimiento(JSONObject item) {
+        if (paginaActual == Pagina.COLECCION) volverALista = idDetalle;
         LinearLayout ficha = campos();
         LinearLayout resumen = tarjetaPagina(ficha, 16);
         texto(resumen, dinero(new BigDecimal(item.optString("monto")), item.optString("moneda", CatalogoLocal.COP)), 32, cristal.tinta, true);
@@ -2861,6 +3038,15 @@ public final class Inicio extends Activity {
             if (!cerrado) accionPagina(tarjeta, etiquetas.isEmpty() ? "Añadir etiquetas" : "Editar etiquetas",
                 false, () -> editarEtiquetasMovimiento(item));
             else if (etiquetas.isEmpty()) texto(tarjeta, "Sin etiquetas", 14, cristal.gris, false);
+        }
+        if (esReview()) {
+            java.util.Set<String> ids = Registro.coleccionesMovimiento(this, item.optString("id"));
+            LinearLayout listas = tarjetaPagina(ficha, 14);
+            texto(listas, "Listas", 16, cristal.tinta, true);
+            for (Registro.Opcion lista : Registro.colecciones(this)) {
+                if (ids.contains(lista.id)) enlaceAjustes(listas, lista.nombre, null, () -> mostrarColeccion(lista.id));
+            }
+            accionPagina(listas, "Organizar en listas", false, () -> editarColeccionesMovimiento(item));
         }
         if (cerrado) {
             texto(ficha, "Mes cerrado", 14, cristal.gris, true);
@@ -4444,6 +4630,10 @@ public final class Inicio extends Activity {
     }
 
     private void compartirExportacion(String nombre, String mime, YearMonth mes, String moneda) {
+        compartirExportacion(nombre, mime, mes, moneda, null);
+    }
+
+    private void compartirExportacion(String nombre, String mime, YearMonth mes, String moneda, String lista) {
         new Thread(() -> {
             try {
                 Context app = getApplicationContext();
@@ -4451,7 +4641,8 @@ public final class Inicio extends Activity {
                 try {
                     if ("application/octet-stream".equals(mime)) Respaldo.prepararSqlite(app, archivo);
                     else try (java.io.FileOutputStream destino = new java.io.FileOutputStream(archivo)) {
-                        if ("text/csv".equals(mime)) Respaldo.escribirCsv(destino, Registro.lista(app));
+                        if ("text/csv".equals(mime)) Respaldo.escribirCsv(destino,
+                            lista == null ? Registro.lista(app) : Registro.movimientosColeccion(app, lista));
                         else ResumenPdf.escribir(app, mes, moneda, destino);
                     }
                 } catch (IOException | RuntimeException error) {

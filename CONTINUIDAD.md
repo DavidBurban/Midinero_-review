@@ -1,4 +1,4 @@
-# Continuidad de Mi Dinero Review 1.7.21
+# Continuidad de Mi Dinero Review 1.7.22
 
 Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
 sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
@@ -10,7 +10,7 @@ datos financieros se guardan en el teléfono.
   Android 35 para compilar. La app funciona desde Android 10 (API 29).
 - Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
   SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
-- Review 1.7.21, código 44, paquete `co.registro.movimientos.prueba`. La
+- Review 1.7.22, código 45, paquete `co.registro.movimientos.prueba`. La
   configuración de Estable conserva 1.7.10, código 36 y paquete
   `co.registro.movimientos`. Son dos instalaciones independientes.
 - Para compilar Review sin firmar en Windows ejecutar
@@ -49,8 +49,9 @@ datos financieros se guardan en el teléfono.
 - Los cuatro temas usan el mismo SQLite. La preferencia `tema` se guarda en
   `experiencia`, junto con `recordar_modo_interfaz`. Si `tema` falta, se usa
   `modo_azul` para recuperar la selección anterior.
-- Review 1.7.21 migra a SQLite 16. La migración 014 añade etiquetas, la 015
-  incorpora recurrencias y la 016 añade reglas de presupuestos por periodo.
+- Review 1.7.22 migra a SQLite 17. La migración 014 añade etiquetas, la 015
+  incorpora recurrencias, la 016 añade presupuestos por periodo y la 017 añade
+  listas y sus vínculos a movimientos.
   Los movimientos anteriores quedan en sus tablas originales. Los respaldos
   SQLite antiguos se previsualizan y migran.
 - Para mantener Estable y Review en el mismo teléfono, instalar los dos
@@ -79,6 +80,9 @@ datos financieros se guardan en el teléfono.
   debe aparecer en el siguiente periodo. Un límite anterior de un solo mes
   prevalece en ese mes y corta el arrastre. Los límites de cadencias diferentes
   se calculan por separado.
-- Quedan pendientes las listas independientes y la validación de un CSV
-  real de MonAi. Consultar la matriz de paridad antes de programar
+- En **Herramientas → Listas de movimientos**, crear una lista y seleccionar
+  movimientos existentes de varios meses. Los totales se separan por moneda.
+  Compartir el CSV de una lista incluye solo sus movimientos. El respaldo
+  SQLite mantiene la colección y sus vínculos. Sigue pendiente confirmar el
+  formato de un CSV real de MonAi. Consultar la matriz de paridad antes de programar
   una función ya existente.

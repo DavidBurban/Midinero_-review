@@ -524,6 +524,8 @@ final class Registro {
             db.update("claves_aviso_android", clave, "movimiento_id=?", new String[]{unir});
             db.execSQL("INSERT OR IGNORE INTO etiquetas_movimiento(movimiento_id,etiqueta_id) "
                 + "SELECT ?,etiqueta_id FROM etiquetas_movimiento WHERE movimiento_id=?", new String[]{mantener, unir});
+            db.execSQL("INSERT OR IGNORE INTO movimientos_en_lista(lista_id,movimiento_id) "
+                + "SELECT lista_id,? FROM movimientos_en_lista WHERE movimiento_id=?", new String[]{mantener, unir});
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -824,6 +826,103 @@ final class Registro {
         valores.put("monto_cent", centavos);
         valores.put("estado", estado);
         return valores;
+    }
+
+    static synchronized ArrayList<Opcion> colecciones(Context contexto) {
+        return opciones(contexto, "SELECT id,nombre FROM listas_movimientos ORDER BY clave");
+    }
+
+    static synchronized String guardarColeccion(Context contexto, String id, String texto) {
+        String nombre = texto.trim().replaceAll("\\s+", " ");
+        String clave = Movimiento.normalizarAlias(nombre);
+        if (nombre.length() > 80 || clave.isEmpty() || clave.length() > 80) {
+            throw new IllegalArgumentException("Escribe un nombre de hasta 80 caracteres para la lista.");
+        }
+        SQLiteDatabase db = db(contexto);
+        ContentValues valores = new ContentValues();
+        valores.put("nombre", nombre);
+        valores.put("clave", clave);
+        try {
+            if (id == null) {
+                id = UUID.randomUUID().toString();
+                valores.put("id", id);
+                db.insertOrThrow("listas_movimientos", null, valores);
+            } else if (db.update("listas_movimientos", valores, "id=?", new String[]{id}) == 0) {
+                throw new IllegalStateException("La lista ya no está disponible.");
+            }
+        } catch (android.database.sqlite.SQLiteConstraintException error) {
+            throw new IllegalArgumentException("Ya existe una lista con ese nombre.");
+        }
+        avisar(contexto);
+        return id;
+    }
+
+    static synchronized void eliminarColeccion(Context contexto, String id) {
+        db(contexto).delete("listas_movimientos", "id=?", new String[]{id});
+        avisar(contexto);
+    }
+
+    static synchronized JSONArray movimientosColeccion(Context contexto, String id) {
+        return consultar(contexto, " AND EXISTS(SELECT 1 FROM movimientos_en_lista ml "
+            + "WHERE ml.lista_id=? AND ml.movimiento_id=m.id)", new String[]{id});
+    }
+
+    static java.util.Map<String, ResumenMensual> resumenColeccion(JSONArray movimientos) {
+        java.util.Map<String, ResumenMensual> totales = new java.util.TreeMap<>();
+        for (int i = 0; i < movimientos.length(); i++) {
+            JSONObject item = movimientos.optJSONObject(i);
+            String tipo = item.optString("tipo");
+            if ("transferencia".equals(tipo) || "Conciliación".equals(item.optString("origen"))) continue;
+            String moneda = item.optString("moneda", CatalogoLocal.COP);
+            ResumenMensual previo = totales.getOrDefault(moneda, new ResumenMensual(0L, 0L, 0));
+            boolean confirmado = "completo".equals(item.optString("estado"));
+            long monto = new BigDecimal(item.optString("monto")).movePointRight(2).longValueExact();
+            totales.put(moneda, new ResumenMensual(
+                previo.ingresosCent + (confirmado && "ingreso".equals(tipo) ? monto : 0L),
+                previo.gastosCent + (confirmado && "gasto".equals(tipo) ? monto : 0L),
+                previo.pendientes + (confirmado ? 0 : 1)));
+        }
+        return totales;
+    }
+
+    static synchronized Set<String> coleccionesMovimiento(Context contexto, String movimiento) {
+        Set<String> ids = new java.util.HashSet<>();
+        try (Cursor cursor = db(contexto).rawQuery(
+                "SELECT lista_id FROM movimientos_en_lista WHERE movimiento_id=?", new String[]{movimiento})) {
+            while (cursor.moveToNext()) ids.add(cursor.getString(0));
+        }
+        return ids;
+    }
+
+    static synchronized void actualizarColecciones(Context contexto, String movimiento, Set<String> listas) {
+        SQLiteDatabase db = db(contexto);
+        db.beginTransaction();
+        try {
+            db.delete("movimientos_en_lista", "movimiento_id=?", new String[]{movimiento});
+            for (String lista : listas) vincularMovimiento(db, lista, movimiento);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar(contexto);
+    }
+
+    static synchronized void agregarAColeccion(Context contexto, String lista, Set<String> movimientos) {
+        SQLiteDatabase db = db(contexto);
+        db.beginTransaction();
+        try {
+            for (String movimiento : movimientos) vincularMovimiento(db, lista, movimiento);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        avisar(contexto);
+    }
+
+    private static void vincularMovimiento(SQLiteDatabase db, String lista, String movimiento) {
+        db.execSQL("INSERT OR IGNORE INTO movimientos_en_lista(lista_id,movimiento_id) "
+            + "SELECT l.id,m.id FROM listas_movimientos l,movimientos m WHERE l.id=? AND m.id=? AND m.eliminado_ms IS NULL",
+            new String[]{lista, movimiento});
     }
 
     static synchronized ArrayList<Opcion> etiquetas(Context contexto) {

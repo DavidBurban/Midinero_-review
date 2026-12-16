@@ -1,5 +1,19 @@
 # Historial de Mi Dinero
 
+## Review 1.7.22 · código 45
+
+### Añadido
+
+- Listas locales para seleccionar movimientos de distintos meses, organizarlos
+  y consultar ingresos y gastos confirmados por moneda.
+- CSV con los movimientos de una sola lista y respaldo SQLite 17 con las
+  relaciones entre listas y movimientos.
+
+### Modificado / Mejorado
+
+- Al fusionar duplicados, el registro conservado reúne las listas de ambos.
+  Eliminar una lista conserva los movimientos y sus importes en Actividad.
+
 ## Review 1.7.21 · código 44
 
 ### Añadido

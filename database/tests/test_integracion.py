@@ -44,6 +44,26 @@ class IntegracionEscritorio(unittest.TestCase):
             (id_, tipo, fecha, monto, origen, destino, "mercado", estado, transferencia, eliminado),
         )
 
+    def test_017_listas_no_duplican_ni_borran_movimientos(self):
+        with sqlite3.connect(":memory:") as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            for archivo in MIGRACIONES[:16]:
+                aplicar(db, archivo)
+            db.execute("""INSERT INTO movimientos(id,tipo,fecha,registrado_ms,monto_cent,estado)
+                         VALUES ('gasto','gasto','2027-01-07',1,60000,'parcial')""")
+            antes = db.execute("SELECT * FROM movimientos").fetchall()
+            for _ in range(2):
+                aplicar(db, MIGRACIONES[16])
+            db.executemany("INSERT INTO listas_movimientos VALUES(?,?,?)",
+                           [('viaje', 'Viaje', 'viaje'), ('familia', 'Familia', 'familia')])
+            db.executemany("INSERT INTO movimientos_en_lista VALUES(?,'gasto')", [('viaje',), ('familia',)])
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO movimientos_en_lista VALUES('viaje','gasto')")
+            db.execute("DELETE FROM listas_movimientos WHERE id='viaje'")
+            self.assertEqual(db.execute("SELECT * FROM movimientos").fetchall(), antes)
+            self.assertEqual(db.execute("SELECT * FROM movimientos_en_lista").fetchall(), [('familia', 'gasto')])
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_016_periodos_conservan_movimientos_y_presupuestos_mensuales(self):
         with sqlite3.connect(":memory:") as db:
             db.execute("PRAGMA foreign_keys=ON")
