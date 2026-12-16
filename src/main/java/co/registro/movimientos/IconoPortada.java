@@ -11,7 +11,7 @@ import android.graphics.drawable.Drawable;
 /** Controles de línea a 24 puntos, independientes de la densidad del teléfono. */
 final class IconoPortada extends Drawable {
     enum Tipo { INICIO, FONDOS, REPORTES, AJUSTES, IMPORTAR, AVISOS, PRESUPUESTO, COMPROMISOS, OJO, OCULTO,
-        VOLVER, AVANZAR, SUMAR, ENTRADA, SALIDA, TRASLADO, HERRAMIENTAS }
+        VOLVER, AVANZAR, SUMAR, ENTRADA, SALIDA, TRASLADO, HERRAMIENTAS, MICROFONO }
 
     private final Tipo tipo;
     private final Paint pintura = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -101,6 +101,12 @@ final class IconoPortada extends Drawable {
             case TRASLADO:
                 linea(lienzo, 4, 8, 20, 8, 16, 4);
                 linea(lienzo, 20, 16, 4, 16, 8, 20);
+                break;
+            case MICROFONO:
+                lienzo.drawRoundRect(9, 3, 15, 14, 3, 3, pintura);
+                lienzo.drawArc(6, 7, 18, 17.5f, 0, 180, false, pintura);
+                lienzo.drawLine(12, 17.5f, 12, 21, pintura);
+                lienzo.drawLine(9, 21, 15, 21, pintura);
                 break;
             case HERRAMIENTAS:
                 lienzo.drawRoundRect(3, 3, 10, 10, 1.5f, 1.5f, pintura);

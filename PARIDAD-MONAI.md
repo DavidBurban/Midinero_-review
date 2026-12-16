@@ -39,7 +39,7 @@ en Ajustes.
 | Pagos repetitivos | Review 1.7.20 añade ingresos y gastos recurrentes con siete frecuencias, fecha final y pausa. La revisión se ejecuta localmente. Conserva los compromisos para el control independiente de cuotas. |
 | Etiquetas y listas de movimientos | Review 1.7.15 añadió etiquetas. Review 1.7.22 añade listas locales con selección de movimientos existentes, totales por moneda y CSV por lista. |
 | Divisas | Registro y saldos por moneda disponibles. Pendiente la conversión automática. |
-| Dictado | La entrada por teclado funciona localmente. El dictado opcional requiere reconocimiento de voz en el dispositivo. |
+| Dictado | Review 1.7.23 ofrece dictado opcional en Android 12 o posterior si el dispositivo tiene reconocimiento local e idioma español. El texto se puede revisar antes de enviarlo al asistente. El micrófono viene apagado y el teclado funciona desde Android 10. |
 | Listas compartidas, WhatsApp, sincronización y Apple Pay | MonAi anuncia listas para parejas y grupos sincronizadas. Mi Dinero ofrece listas locales y permite compartir su CSV manualmente. WhatsApp y la sincronización requieren otro alcance. Apple Pay corresponde a la plataforma de Apple. |
 
 ## Importación de movimientos

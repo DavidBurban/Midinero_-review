@@ -1,5 +1,21 @@
 # Historial de Mi Dinero
 
+## Review 1.7.23 · código 46
+
+### Añadido
+
+- Dictado sin conexión opcional en el formulario rápido y el asistente.
+  Requiere Android 12 o posterior con motor local. Prioriza el español de
+  Colombia y usa otro modelo local de español cuando está instalado y
+  el sistema permite consultar sus idiomas.
+- El dictado llena el campo editable para revisar el texto antes de enviar.
+  Está apagado de fábrica. El permiso del micrófono se pide al pulsarlo.
+
+### Modificado / Mejorado
+
+- La sesión de dictado se cierra al salir de la pantalla o al pasar a otra
+  aplicación. La base SQLite conserva la versión 17.
+
 ## Review 1.7.22 · código 45
 
 ### Añadido

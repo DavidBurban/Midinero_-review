@@ -66,6 +66,7 @@ public final class Inicio extends Activity {
     private static final int REQ_EXPORTAR_PDF = 107;
     private static final int REQ_GUARDAR_QR_APOYO = 108;
     private static final int REQ_IMPORTAR_CSV = 109;
+    private static final int REQ_MICROFONO = 110;
     private static final String NOMBRE_QR_APOYO = "IMG_0553.png";
     private static final String ARCHIVO_QR_APOYO = "donaciones/" + NOMBRE_QR_APOYO;
     private static final int[] COLORES_AZULES = {0xff2563eb, 0xff0284c7, 0xff5865dc, 0xff1680a4, 0xff546fbb};
@@ -76,6 +77,8 @@ public final class Inicio extends Activity {
     private enum Pagina { INICIO, AJUSTES, APP, MOVIMIENTO, COMPROMISOS, COMPROMISO, REPORTES, HERRAMIENTAS, REGISTRO, CUENTAS, CUENTA, HISTORIAL_CUENTA, ALCANCIAS, ASISTENTE, DIRECTORIO, APOYO, QR_APOYO, ETIQUETAS, RECURRENCIAS, PRESUPUESTOS, COLECCIONES, COLECCION }
 
     private final ArrayList<String[]> historialAsistente = new ArrayList<>();
+    private final DictadoLocal dictado = new DictadoLocal();
+    private View controlDictado;
     private EditText entradaPortada;
     private Actualizaciones.Version actualizacionPendiente;
     private boolean leyendoComprobante;
@@ -196,6 +199,7 @@ public final class Inicio extends Activity {
     }
 
     private void presentarLienzo(View vista) {
+        if (vista != lienzoVisible) dictado.cancelar();
         lienzoVisible = vista;
         setContentView(vista);
         vista.requestApplyInsets();
@@ -215,6 +219,7 @@ public final class Inicio extends Activity {
     }
 
     @Override protected void onPause() {
+        dictado.cancelar();
         Registro.dejarDeObservar(cambios);
         cristal.halos(lienzoVisible, false);
         super.onPause();
@@ -228,6 +233,7 @@ public final class Inicio extends Activity {
     }
 
     @Override protected void onDestroy() {
+        dictado.cancelar();
         temporizadorActividad.removeCallbacks(busquedaDiferida);
         super.onDestroy();
     }
@@ -1508,8 +1514,8 @@ public final class Inicio extends Activity {
         EditText entrada = entradaAsistente(acciones);
         if (entradaPortada != null) entrada.setText(entradaPortada.getText());
         entradaPortada = entrada;
-        Runnable enviar = () -> enviarAsistente(entrada, false);
-        botonesAsistente(acciones, entrada, enviar);
+        if (mostrarMicrofono()) acciones.addView(accesoDictado(entrada, false));
+        botonesAsistente(acciones, entrada, () -> enviarAsistente(entrada, false));
         Button chat = accion("Abrir asistente", false, this::chatAsistente);
         tarjeta.addView(chat, new LinearLayout.LayoutParams(-1, dp(48)));
     }
@@ -1549,7 +1555,91 @@ public final class Inicio extends Activity {
         });
     }
 
+    private android.content.SharedPreferences preferenciasDictado() {
+        return getSharedPreferences("dictado", MODE_PRIVATE);
+    }
+
+    private boolean mostrarMicrofono() {
+        return esReview() && preferenciasDictado().getBoolean("activo", false) && DictadoLocal.disponible(this);
+    }
+
+    private View accesoDictado(EditText entrada, boolean conTexto) {
+        String etiqueta = "Dictar sin conexión";
+        View control;
+        if (conTexto) {
+            Button boton = accion(etiqueta, false, () -> {});
+            boton.setOnClickListener(v -> pulsarDictado(entrada, v));
+            control = boton;
+        } else {
+            ImageView icono = accesoConIcono(IconoPortada.Tipo.MICROFONO, etiqueta, cristal.verde, 48, () -> {});
+            icono.setBackground(cristal.boton(24, false));
+            icono.setOnClickListener(v -> pulsarDictado(entrada, v));
+            control = icono;
+        }
+        control.setContentDescription(etiqueta);
+        control.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+
+            @Override public void onViewDetachedFromWindow(View v) {
+                if (controlDictado == v) dictado.cancelar();
+            }
+        });
+        return control;
+    }
+
+    private void pulsarDictado(EditText entrada, View control) {
+        if (!mostrarMicrofono()) return;
+        if (dictado.activo()) {
+            dictado.cancelar();
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MICROFONO);
+            return;
+        }
+        controlDictado = control;
+        etiquetaDictado(control, "Cancelar dictado", true);
+        dictado.iniciar(this, new DictadoLocal.Eventos() {
+            @Override public void listo() {
+                Toast.makeText(Inicio.this, "Escuchando sin conexión…", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override public void texto(String frase) {
+                if (!entrada.isAttachedToWindow() || !entrada.isShown()) return;
+                String actual = entrada.getText().toString().trim();
+                entrada.setText(actual.isEmpty() ? frase : actual + " " + frase);
+                entrada.setSelection(entrada.length());
+                Toast.makeText(Inicio.this, "Revisa el texto y pulsa Enviar.", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override public void error(String mensaje) {
+                Toast.makeText(Inicio.this, mensaje, Toast.LENGTH_LONG).show();
+            }
+
+            @Override public void finalizado() {
+                controlDictado = null;
+                etiquetaDictado(control, "Dictar sin conexión", false);
+            }
+        });
+    }
+
+    private void etiquetaDictado(View control, String etiqueta, boolean activo) {
+        if (control instanceof Button) ((Button) control).setText(etiqueta);
+        control.setSelected(activo);
+        control.setContentDescription(etiqueta);
+        control.setTooltipText(etiqueta);
+    }
+
+    @Override public void onRequestPermissionsResult(int solicitud, String[] permisos, int[] resultados) {
+        super.onRequestPermissionsResult(solicitud, permisos, resultados);
+        if (solicitud != REQ_MICROFONO || !esReview()) return;
+        boolean concedido = resultados.length > 0 && resultados[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        Toast.makeText(this, concedido ? "Pulsa el micrófono para dictar."
+            : "Puedes escribir sin usar el micrófono.", Toast.LENGTH_LONG).show();
+    }
+
     private void enviarAsistente(EditText entrada, boolean chat) {
+        dictado.cancelar();
         String frase = entrada.getText().toString().trim();
         if (frase.isEmpty()) {
             entrada.setError("Escribe una frase primero");
@@ -1888,6 +1978,7 @@ public final class Inicio extends Activity {
         LinearLayout barra = fila(ficha);
         barra.setBackground(cristal.superficieAsistente(false));
         EditText entrada = entradaAsistente(barra);
+        if (mostrarMicrofono()) barra.addView(accesoDictado(entrada, false));
         botonesAsistente(barra, entrada, () -> enviarAsistente(entrada, true));
         for (int i = historialAsistente.size() - 1; i >= 0; i--) {
             String[] turno = historialAsistente.get(i);
@@ -2113,6 +2204,11 @@ public final class Inicio extends Activity {
         acciones.setClipChildren(true);
         acciones.setClipToPadding(true);
         entradaPortada = entradaAsistente(acciones);
+        boolean dictadoDisponible = mostrarMicrofono();
+        android.content.res.Configuration pantallaActual = getResources().getConfiguration();
+        boolean dictadoEnOtraFila = dictadoDisponible
+            && (pantallaActual.screenWidthDp < 370 || pantallaActual.fontScale >= 1.25f);
+        if (dictadoDisponible && !dictadoEnOtraFila) acciones.addView(accesoDictado(entradaPortada, false));
         botonesAsistente(acciones, entradaPortada, () -> enviarAsistente(entradaPortada, false));
         ImageView recibo = accesoConIcono(IconoPortada.Tipo.IMPORTAR, "Leer recibo o captura", cristal.verde, 48,
             this::elegirComprobante);
@@ -2123,7 +2219,15 @@ public final class Inicio extends Activity {
         margen.setMargins(dp(4), 0, dp(4), 0);
         acciones.addView(recibo, margen);
         acciones.addView(manual);
-        return acciones;
+        if (!dictadoEnOtraFila) return acciones;
+        LinearLayout barraConDictado = campos();
+        View acceso = accesoDictado(entradaPortada, true);
+        LinearLayout.LayoutParams espacio = new LinearLayout.LayoutParams(-2, -2);
+        espacio.gravity = Gravity.END;
+        espacio.bottomMargin = dp(4);
+        barraConDictado.addView(acceso, espacio);
+        barraConDictado.addView(acciones, new LinearLayout.LayoutParams(-1, -2));
+        return barraConDictado;
     }
 
     private void cifraPortada(TextView vista, String clave, long valor) {
@@ -4345,6 +4449,10 @@ public final class Inicio extends Activity {
         LinearLayout preferencias = grupoAjustes(ficha, "Preferencias");
         enlaceAjustes(preferencias, "Apariencia y experiencia", cristal.experiencia.titulo,
             this::mostrarSelectorExperiencia);
+        if (esReview()) {
+            String voz = DictadoLocal.disponible(this) ? (mostrarMicrofono() ? "Activado" : "Apagado") : "No disponible en este teléfono";
+            enlaceAjustes(preferencias, "Dictado sin conexión", voz, this::ajustarDictado);
+        }
         enlaceAjustes(preferencias, "Notificaciones", null, this::notificaciones);
         enlaceAjustes(preferencias, "Reglas de avisos", null, this::verAlias);
         enlaceAjustes(preferencias, "Probar un aviso", null, this::probarAviso);
@@ -4356,6 +4464,30 @@ public final class Inicio extends Activity {
         String tituloApoyo = getString(R.string.llave_apoyo_breb).isEmpty() ? "Apoyar el proyecto" : "Apoya este proyecto";
         enlaceAjustes(acerca, tituloApoyo, null, this::apoyarProyecto);
         mostrarPagina(Pagina.AJUSTES, "", "Ajustes", ficha);
+    }
+
+    private void ajustarDictado() {
+        if (!DictadoLocal.disponible(this)) {
+            avisoModal("Dictado sin conexión", "Compatible con Android 12 o posterior si el teléfono cuenta con reconocimiento de voz local. Puedes seguir usando el asistente con el teclado.");
+            return;
+        }
+        LinearLayout ficha = campos();
+        CheckBox activar = new CheckBox(this);
+        activar.setText("Mostrar el micrófono en el asistente");
+        activar.setChecked(mostrarMicrofono());
+        ficha.addView(activar);
+        texto(ficha, "Usa el reconocimiento local de Android con español instalado. El texto queda listo para revisarlo antes de enviarlo.",
+            14, cristal.gris, false);
+        new DialogoPrivado().setTitle("Dictado sin conexión").setView(envolver(ficha))
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", (d, w) -> {
+                preferenciasDictado().edit().putBoolean("activo", activar.isChecked()).apply();
+                String frase = entradaPortada == null ? "" : entradaPortada.getText().toString();
+                entradaPortada = null;
+                crearPortada();
+                mostrar();
+                if (entradaPortada != null) entradaPortada.setText(frase);
+                ajustes();
+            }).show();
     }
 
     private void opcionesActualizaciones() {

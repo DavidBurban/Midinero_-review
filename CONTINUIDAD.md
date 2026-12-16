@@ -1,4 +1,4 @@
-# Continuidad de Mi Dinero Review 1.7.22
+# Continuidad de Mi Dinero Review 1.7.23
 
 Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
 sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
@@ -10,7 +10,7 @@ datos financieros se guardan en el teléfono.
   Android 35 para compilar. La app funciona desde Android 10 (API 29).
 - Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
   SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
-- Review 1.7.22, código 45, paquete `co.registro.movimientos.prueba`. La
+- Review 1.7.23, código 46, paquete `co.registro.movimientos.prueba`. La
   configuración de Estable conserva 1.7.10, código 36 y paquete
   `co.registro.movimientos`. Son dos instalaciones independientes.
 - Para compilar Review sin firmar en Windows ejecutar
@@ -34,6 +34,7 @@ datos financieros se guardan en el teléfono.
 | `Registro.java`, `BaseLocal.java`, `database/migrations/` | Operaciones SQLite, estado de movimientos, catálogo y migraciones aditivas. |
 | `Recurrencia.java`, `RecurrenciasAutomaticas.java` | Fechas de repetición y revisión local al abrir y con JobScheduler en Review. |
 | `AsistenteMonai.java`, `NormalizadorEntidades.java` | Interpretación local, propuestas de movimientos y normalización bancaria. |
+| `DictadoLocal.java` | Reconocimiento de voz opcional por Android para Review. Solo usa el motor en el dispositivo. |
 | `Avisos.java`, `Movimiento.java` | Lectura opcional y análisis de avisos bancarios. |
 | `CatalogoLocal.java`, `PoliticaCuentas.java`, `fiscal/CalculadoraGmf.java` | Entidades, naturalezas de cuenta, vigencias, UVT y estimación del 4×1000. |
 | `Respaldo.java`, `RespaldoSemanal.java`, `ImportacionCsv.java` | Respaldos, exportaciones y entrada de movimientos desde CSV. |
@@ -49,7 +50,7 @@ datos financieros se guardan en el teléfono.
 - Los cuatro temas usan el mismo SQLite. La preferencia `tema` se guarda en
   `experiencia`, junto con `recordar_modo_interfaz`. Si `tema` falta, se usa
   `modo_azul` para recuperar la selección anterior.
-- Review 1.7.22 migra a SQLite 17. La migración 014 añade etiquetas, la 015
+- Review 1.7.23 migra a SQLite 17. La migración 014 añade etiquetas, la 015
   incorpora recurrencias, la 016 añade presupuestos por periodo y la 017 añade
   listas y sus vínculos a movimientos.
   Los movimientos anteriores quedan en sus tablas originales. Los respaldos
@@ -86,3 +87,17 @@ datos financieros se guardan en el teléfono.
   SQLite mantiene la colección y sus vínculos. Sigue pendiente confirmar el
   formato de un CSV real de MonAi. Consultar la matriz de paridad antes de programar
   una función ya existente.
+
+
+## Probar el dictado en el teléfono
+
+1. En un dispositivo con Android 12 o posterior y reconocimiento de voz en el
+   dispositivo, abrir **Ajustes → Dictado sin conexión** y activar el micrófono.
+2. Volver a Inicio o abrir el asistente. La primera pulsación solicita el
+   permiso de Android. Tras concederlo, volver a pulsar el micrófono para
+   dictar. Si el motor necesita el idioma, instalar español en los ajustes de
+   reconocimiento de voz de Android.
+3. Dictar «15 mil de almuerzo en Nequi». El texto queda en el campo de entrada.
+   Revisar el texto, pulsar **Enviar** y después confirmar el movimiento.
+4. Con modo avión, probar que el dictado funciona con un modelo de español ya
+   instalado. El asistente por teclado está disponible desde Android 10.

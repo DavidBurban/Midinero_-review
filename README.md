@@ -1,7 +1,7 @@
 # Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.22 usa
+`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.23 usa
 SQLite 17 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
 distribuida usa SQLite 13.
 Estable migra desde SQLite 4 y Review desde SQLite 12. En una primera
@@ -121,7 +121,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.22 | 45 |
+| Review | `co.registro.movimientos.prueba` | 1.7.23 | 46 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -153,6 +153,7 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.20 Review | Cuatro apariencias, acceso directo a Presupuestos y recurrencias locales. |
 | 1.7.21 Review | Presupuestos semanales, quincenales, mensuales y anuales con arrastre opcional. |
 | 1.7.22 Review | Listas locales de movimientos con totales por moneda y CSV propio. |
+| 1.7.23 Review | Dictado opcional con el reconocimiento de voz sin conexión de Android. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
@@ -190,15 +191,15 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.22 en GitHub
+## Publicar Review 1.7.23 en GitHub
 
 1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.22` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.22** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.22-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+2. Usa la etiqueta `v1.7.23` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.23** y copia las notas del changelog.
+3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.23-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.22
-debe mostrar compilación 45 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.23
+debe mostrar compilación 46 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 
