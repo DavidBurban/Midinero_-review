@@ -1,4 +1,4 @@
-# Continuidad de Mi Dinero Review 1.7.25
+# Continuidad de Mi Dinero Review 1.7.30
 
 Mi Dinero es una app Android de finanzas personales en Java. Registra de dónde
 sale y adónde entra el dinero y conserva el motivo de cada movimiento. Los
@@ -10,7 +10,7 @@ datos financieros se guardan en el teléfono.
   Android 35 para compilar. La app funciona desde Android 10 (API 29).
 - Es un proyecto de un módulo con las fuentes en `src/main`. Usa Android Views,
   SQLiteOpenHelper y APIs nativas. En `build.gradle` se definen las variantes.
-- Review 1.7.25, código 48, paquete `co.registro.movimientos.prueba`. La
+- Review 1.7.30, código 49, paquete `co.registro.movimientos.prueba`. La
   configuración de Estable conserva 1.7.10, código 36 y paquete
   `co.registro.movimientos`. Son dos instalaciones independientes.
 - Para compilar Review sin firmar en Windows ejecutar
@@ -28,6 +28,7 @@ datos financieros se guardan en el teléfono.
 
 | Archivo | Responsabilidad |
 | --- | --- |
+| `AsistenteInicial.java` | Asistente de configuración inicial de ocho etapas (1.7.30). |
 | `Inicio.java` | Navegación, registro manual y rápido, cuentas, actividad, presupuestos, reportes y ajustes. |
 | `ExperienciaVisual.java` | Los cuatro modos de Review y la lectura de la antigua preferencia booleana. |
 | `EstiloCristal.java`, `FondoLiquidoDrawable.java`, `AnimacionesIos.java` | Colores, superficies, halos y transiciones de Android. |

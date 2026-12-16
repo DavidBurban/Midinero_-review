@@ -90,6 +90,7 @@ public final class Inicio extends Activity {
     private AlertDialog selectorExperiencia;
     private AlertDialog configuracionInicial;
     private AlertDialog selectorConexion;
+    private AsistenteInicial asistente;
     private ListView listaDirectorio;
     private String consultaDirectorio = "";
     private int posicionDirectorio;
@@ -212,6 +213,7 @@ public final class Inicio extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Registro.observar(cambios);
+        if (asistente != null) asistente.refrescar();
         cristal.halos(lienzoVisible, true);
         WidgetsFinanzas.actualizar(this);
         RecurrenciasAutomaticas.revisar(this);
@@ -555,6 +557,10 @@ public final class Inicio extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_LECTURA_AVISOS) {
+            if (asistente != null && asistente.mostrando()) {
+                asistente.refrescar();
+                return;
+            }
             if (paginaActual == Pagina.AJUSTES) ajustes();
             if (esReview() && !Actualizaciones.decidida(this) && Registro.etapaInicio(this).isEmpty()) continuarInicio();
             return;
@@ -2200,7 +2206,12 @@ public final class Inicio extends Activity {
     private boolean configurarPrimeraApertura() {
         if (!esReview()) return false;
         if (configuracionInicial != null && configuracionInicial.isShowing()) return true;
+        if (asistente != null && asistente.mostrando()) return true;
         String etapa = Registro.etapaInicio(this);
+        if (!etapa.isEmpty() && !experiencia().getBoolean("asistente_130", false)) {
+            abrirAsistente(false);
+            return true;
+        }
         if ("avisos".equals(etapa)) {
             explicarLecturaAvisos(true);
             return true;
@@ -2235,8 +2246,56 @@ public final class Inicio extends Activity {
     }
 
     private void avanzarAConsentimiento() {
-        Registro.etapaInicio(this, "avisos");
-        explicarLecturaAvisos(true);
+        // Desde 1.7.30 la detección de avisos se explica en el asistente inicial.
+        Registro.etapaInicio(this, "");
+        continuarInicio();
+    }
+
+    private void abrirAsistente(boolean repetido) {
+        if (asistente != null && asistente.mostrando()) return;
+        asistente = new AsistenteInicial(this, new AsistenteInicial.Puente() {
+            @Override public boolean abrirPermisoAvisos() {
+                return Inicio.this.abrirPermisoAvisos();
+            }
+
+            @Override public void abrirDetallesApp() {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+                } catch (android.content.ActivityNotFoundException noDisponible) {
+                    avisoModal("Ajustes de Android", "Busca Mi Dinero en Ajustes → Aplicaciones.");
+                }
+            }
+
+            @Override public ExperienciaVisual temaActual() {
+                return cristal.experiencia;
+            }
+
+            @Override public void terminar(boolean conConexion, ExperienciaVisual tema) {
+                finalizarAsistente(repetido, conConexion, tema);
+            }
+        }, repetido);
+        asistente.mostrar();
+    }
+
+    private void finalizarAsistente(boolean repetido, boolean conConexion, ExperienciaVisual tema) {
+        asistente = null;
+        experiencia().edit().putBoolean("asistente_130", true).putBoolean("recordar_modo_interfaz", true)
+            .putString("tema", tema.name()).putBoolean("modo_azul", tema == ExperienciaVisual.AZUL).apply();
+        Actualizaciones.elegirConexion(this, conConexion);
+        if (conConexion) revisarConexion(false);
+        else actualizacionPendiente = null;
+        if (cristal.experiencia != tema) cambiarExperiencia(tema);
+        else if (paginaActual == Pagina.AJUSTES) ajustes();
+        if (repetido) return;
+        if ("cuentas".equals(Registro.etapaInicio(this))) {
+            getWindow().getDecorView().post(() -> {
+                if (!isFinishing() && !isDestroyed()) configurarPrimeraApertura();
+            });
+        } else {
+            Registro.etapaInicio(this, "");
+            continuarInicio();
+        }
     }
 
     private void sugerenciasPortada() {
@@ -4528,6 +4587,7 @@ public final class Inicio extends Activity {
             enlaceAjustes(preferencias, "Detección de avisos bancarios", lecturaAvisos, this::ajustarLecturaAvisos);
         }
         enlaceAjustes(preferencias, esReview() ? "Recordatorios" : "Notificaciones", null, this::notificaciones);
+        if (esReview()) enlaceAjustes(preferencias, "Asistente de configuración", "Volver a ver", () -> abrirAsistente(true));
         enlaceAjustes(preferencias, "Reglas de avisos", null, this::verAlias);
         enlaceAjustes(preferencias, "Probar un aviso", null, this::probarAviso);
         enlaceAjustes(preferencias, "Privacidad visual", null, this::ajustarPrivacidad);

@@ -1,5 +1,34 @@
 # Historial de Mi Dinero
 
+## Review 1.7.30 · código 49
+
+### Añadido
+
+- Asistente de configuración inicial de ocho etapas con indicador de progreso: bienvenida,
+  conectividad, detección de avisos, ajustes restringidos de Android, dictado, estilo visual,
+  privacidad y copias, y resumen. Las elecciones se guardan solo al pulsar «Finalizar».
+- La bienvenida y la etapa de avisos explican que Mi Dinero no accede a la cuenta bancaria ni al
+  dinero, no ve el saldo del banco y depende de las notificaciones: si una llega con error o no llega,
+  el movimiento no aparece en Mi Dinero aunque sí esté en el banco.
+- Guía de ajustes restringidos para APK (Android 13 o posterior) con el modelo y la versión del teléfono,
+  botones para abrir la información de la app y el acceso a notificaciones, y estado del permiso al volver.
+  Diferencia ajustes restringidos de Google Play Protect.
+- **Ajustes → Asistente de configuración** permite volver a verlo sin borrar datos.
+
+### Modificado / Mejorado
+
+- Sin conexión queda como opción predeterminada del asistente.
+- Los usuarios que ya configuraron Review no repiten el asistente.
+- El aviso de detección y la elección de conexión de la primera apertura pasan al asistente.
+
+### Pendiente de la lista 1.7.30
+
+- Modelo de voz en español incluido en el APK (Vosk o Whisper), centralizar solicitudes de red,
+  TRM, salario mínimo, auxilio de transporte e inflación, ampliar el catálogo de entidades,
+  copias cifradas con contraseña, biometría y rotación automática de temas.
+- Rutas específicas por marca de teléfono: sin verificar en equipos reales, no se incluyen.
+- Esta versión no se ha compilado ni probado en un teléfono.
+
 ## Review 1.7.25 · código 48
 
 ### Añadido
