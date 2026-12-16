@@ -10,11 +10,20 @@
   el sistema permite consultar sus idiomas.
 - El dictado llena el campo editable para revisar el texto antes de enviar.
   Está apagado de fábrica. El permiso del micrófono se pide al pulsarlo.
+- Configuración inicial de Review con Efectivo como única cuenta y elección
+  opcional del banco o billetera. La lectura requiere aceptación en la app
+  y el permiso de notificaciones de Android.
 
 ### Modificado / Mejorado
 
 - La sesión de dictado se cierra al salir de la pantalla o al pasar a otra
-  aplicación. La base SQLite conserva la versión 17.
+  aplicación. La base SQLite conserva la versión 17 y los registros de
+  instalaciones anteriores.
+- Review reserva los avisos automáticos para las entidades con cuentas
+  activas y deja las sugerencias por revisar. Las importaciones manuales
+  siguen disponibles.
+- Review funciona sin permiso de Internet. Las actualizaciones se consultan
+  desde el navegador por iniciativa del usuario.
 
 ## Review 1.7.22 · código 45
 

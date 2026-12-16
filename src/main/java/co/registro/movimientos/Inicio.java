@@ -67,6 +67,7 @@ public final class Inicio extends Activity {
     private static final int REQ_GUARDAR_QR_APOYO = 108;
     private static final int REQ_IMPORTAR_CSV = 109;
     private static final int REQ_MICROFONO = 110;
+    private static final int REQ_LECTURA_AVISOS = 111;
     private static final String NOMBRE_QR_APOYO = "IMG_0553.png";
     private static final String ARCHIVO_QR_APOYO = "donaciones/" + NOMBRE_QR_APOYO;
     private static final int[] COLORES_AZULES = {0xff2563eb, 0xff0284c7, 0xff5865dc, 0xff1680a4, 0xff546fbb};
@@ -87,6 +88,7 @@ public final class Inicio extends Activity {
     private View portada;
     private View lienzoVisible;
     private AlertDialog selectorExperiencia;
+    private AlertDialog configuracionInicial;
     private ListView listaDirectorio;
     private String consultaDirectorio = "";
     private int posicionDirectorio;
@@ -184,7 +186,7 @@ public final class Inicio extends Activity {
         aplicarPrivacidad();
         registrarAtajos();
         atenderEntrada();
-        if (estado == null) selectorAlAbrir(getIntent());
+        if (estado == null || esReview() && !Registro.etapaInicio(this).isEmpty()) selectorAlAbrir(getIntent());
     }
 
     private void crearPortada() {
@@ -549,6 +551,10 @@ public final class Inicio extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_LECTURA_AVISOS) {
+            if (paginaActual == Pagina.AJUSTES) ajustes();
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (data.getData() == null) return;
         if (requestCode == REQ_COMPROBANTE_ASISTENTE) {
@@ -2169,12 +2175,53 @@ public final class Inicio extends Activity {
     }
 
     private void selectorAlAbrir(Intent intento) {
-        if (Intent.ACTION_MAIN.equals(intento.getAction()) && intento.hasCategory(Intent.CATEGORY_LAUNCHER)
-                && !experiencia().getBoolean("recordar_modo_interfaz", false)) {
-            getWindow().getDecorView().post(() -> {
-                if (!isFinishing() && !isDestroyed()) mostrarSelectorExperiencia();
-            });
+        if (!Intent.ACTION_MAIN.equals(intento.getAction()) || !intento.hasCategory(Intent.CATEGORY_LAUNCHER)) return;
+        getWindow().getDecorView().post(() -> {
+            if (isFinishing() || isDestroyed() || configurarPrimeraApertura()) return;
+            if (!experiencia().getBoolean("recordar_modo_interfaz", false)) mostrarSelectorExperiencia();
+        });
+    }
+
+    private boolean configurarPrimeraApertura() {
+        if (!esReview()) return false;
+        if (configuracionInicial != null && configuracionInicial.isShowing()) return true;
+        String etapa = Registro.etapaInicio(this);
+        if ("avisos".equals(etapa)) {
+            explicarLecturaAvisos(true);
+            return true;
         }
+        if (!"cuentas".equals(etapa)) return false;
+        configuracionInicial = new DialogoPrivado().setTitle("Configura Mi Dinero")
+            .setMessage("Empiezas con Efectivo, tu billetera física. ¿Qué banco o billetera quieres registrar? "
+                + "Puedes seguir solo con Efectivo.\n\nMi Dinero funciona sin internet y guarda tus datos en este teléfono.")
+            .setCancelable(false)
+            .setNegativeButton("Seguir con Efectivo", (d, w) -> avanzarAConsentimiento())
+            .setPositiveButton("Elegir banco", (d, w) -> elegirBancoInicial()).show();
+        return true;
+    }
+
+    private void elegirBancoInicial() {
+        ArrayList<EntidadFinanciera> entidades = CatalogoLocal.entidadesFinancieras(this);
+        entidades.removeIf(entidad -> entidad.perfil == EntidadFinanciera.Perfil.EFECTIVO);
+        entidades.add(CatalogoLocal.personalizada());
+        String[] nombres = entidades.stream().map(entidad -> entidad.nombre).toArray(String[]::new);
+        configuracionInicial = new DialogoPrivado().setTitle("¿Qué entidad usas?")
+            .setItems(nombres, (d, w) -> {
+                EntidadFinanciera entidad = entidades.get(w);
+                formularioCuenta("", entidad.id == null ? "" : entidad.id, null, this::avanzarAConsentimiento);
+            })
+            .setNegativeButton("Volver", (d, w) -> volverAConfiguracionInicial())
+            .setOnCancelListener(d -> volverAConfiguracionInicial()).show();
+    }
+
+    private void volverAConfiguracionInicial() {
+        configuracionInicial = null;
+        configurarPrimeraApertura();
+    }
+
+    private void avanzarAConsentimiento() {
+        Registro.etapaInicio(this, "avisos");
+        explicarLecturaAvisos(true);
     }
 
     private void sugerenciasPortada() {
@@ -2425,6 +2472,7 @@ public final class Inicio extends Activity {
         LinearLayout ficha = campos();
         LinearLayout enlaces = tarjetaPagina(ficha, 4);
         enlaceAjustes(enlaces, "Revisar avisos", null, this::revisarAvisos);
+        if (esReview()) enlaceAjustes(enlaces, "Configurar detección de avisos", null, this::ajustarLecturaAvisos);
         enlaceAjustes(enlaces, "Presupuestos", null, this::verPresupuestos);
         enlaceAjustes(enlaces, "Compromisos", null, this::mostrarCompromisos);
         enlaceAjustes(enlaces, "Alcancías", null, this::mostrarAlcancias);
@@ -4453,7 +4501,12 @@ public final class Inicio extends Activity {
             String voz = DictadoLocal.disponible(this) ? (mostrarMicrofono() ? "Activado" : "Apagado") : "No disponible en este teléfono";
             enlaceAjustes(preferencias, "Dictado sin conexión", voz, this::ajustarDictado);
         }
-        enlaceAjustes(preferencias, "Notificaciones", null, this::notificaciones);
+        if (esReview()) {
+            String lecturaAvisos = ConsentimientoAvisos.puedeLeer(this) ? "Activada"
+                : ConsentimientoAvisos.concedido(this) ? "Falta el permiso de Android" : "Apagada";
+            enlaceAjustes(preferencias, "Detección de avisos bancarios", lecturaAvisos, this::ajustarLecturaAvisos);
+        }
+        enlaceAjustes(preferencias, esReview() ? "Recordatorios" : "Notificaciones", null, this::notificaciones);
         enlaceAjustes(preferencias, "Reglas de avisos", null, this::verAlias);
         enlaceAjustes(preferencias, "Probar un aviso", null, this::probarAviso);
         enlaceAjustes(preferencias, "Privacidad visual", null, this::ajustarPrivacidad);
@@ -4491,6 +4544,20 @@ public final class Inicio extends Activity {
     }
 
     private void opcionesActualizaciones() {
+        if (esReview()) {
+            new DialogoPrivado().setTitle("Actualizaciones")
+                .setMessage("Mi Dinero funciona sin internet. Si quieres consultar nuevas versiones, abre el canal desde tu navegador.")
+                .setNegativeButton("Cerrar", null).setPositiveButton("Abrir canal", (d, w) -> {
+                    Intent abrir = new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/DavidBurban/MiDinero-actualizaciones/releases"));
+                    try {
+                        startActivity(abrir);
+                    } catch (android.content.ActivityNotFoundException sinNavegador) {
+                        avisoModal("Navegador no disponible", "Puedes consultar el canal desde otro dispositivo.");
+                    }
+                }).show();
+            return;
+        }
         android.content.SharedPreferences datos = Actualizaciones.datos(this);
         LinearLayout ficha = campos();
         CheckBox automaticas = new CheckBox(this);
@@ -4869,6 +4936,10 @@ public final class Inicio extends Activity {
     }
 
     private void formularioCuenta(String sugerida, String bancoInicial, CuentasLocales.Saldo anterior) {
+        formularioCuenta(sugerida, bancoInicial, anterior, null);
+    }
+
+    private void formularioCuenta(String sugerida, String bancoInicial, CuentasLocales.Saldo anterior, Runnable alGuardar) {
         LinearLayout caja = campos();
         ArrayList<EntidadFinanciera> entidades = CatalogoLocal.entidadesFinancieras(this);
         entidades.add(CatalogoLocal.personalizada());
@@ -4876,6 +4947,7 @@ public final class Inicio extends Activity {
             ? (sugerida.isEmpty() ? null : CatalogoLocal.identificarEntidad(this, sugerida))
             : CatalogoLocal.entidadCuenta(this, anterior.id);
         if (bancoInicial != null) {
+            if (bancoInicial.isEmpty()) actual = CatalogoLocal.personalizada();
             for (EntidadFinanciera e : entidades) if (bancoInicial.equals(e.id)) actual = e;
         }
         if (actual != null && actual.id != null) {
@@ -4896,7 +4968,8 @@ public final class Inicio extends Activity {
         EditText otroTipo = campo(especial, "Tipo de cuenta o producto", "", false);
         SelectorTitular selectorTitular = new SelectorTitular(caja,
             anterior == null ? null : PoliticaCuentas.titular(this, anterior.id));
-        String alias = anterior == null ? "" : CatalogoLocal.aliasCuenta(this, anterior.id);
+        String alias = anterior == null ? (alGuardar == null ? "" : "Principal")
+            : CatalogoLocal.aliasCuenta(this, anterior.id);
         EditText nombre = campo(caja, "Nombre de la cuenta", alias, false);
         EditText moneda = campo(caja, "Moneda, ej. COP", anterior == null ? CatalogoLocal.COP : anterior.moneda, false);
         LinearLayout productos = campos();
@@ -5004,7 +5077,12 @@ public final class Inicio extends Activity {
         });
         seleccionarEntidad.accept(actual);
         AlertDialog dialogo = new DialogoPrivado().setTitle(anterior == null ? "Nueva cuenta" : "Editar entidad y producto")
-            .setView(envolver(caja)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
+            .setView(envolver(caja)).setNegativeButton("Cancelar", (d, w) -> {
+                if (alGuardar != null) elegirBancoInicial();
+            }).setOnCancelListener(d -> {
+                if (alGuardar != null) elegirBancoInicial();
+            }).setPositiveButton("Guardar", null).show();
+        if (alGuardar != null) configuracionInicial = dialogo;
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             EntidadFinanciera e = (EntidadFinanciera) entidad.getSelectedItem();
             if (e == null) return;
@@ -5044,7 +5122,8 @@ public final class Inicio extends Activity {
                     limite, exenta.getVisibility() == View.VISIBLE && exenta.isChecked(),
                     selectorTitular.externa(), selectorTitular.nombre());
                 dialogo.dismiss();
-                if (anterior == null) mostrarCuentas();
+                if (alGuardar != null) alGuardar.run();
+                else if (anterior == null) mostrarCuentas();
                 else detalleCuenta(anterior.id);
             } catch (IllegalArgumentException | android.database.sqlite.SQLiteException error) {
                 avisoModal("Revisa los datos", error instanceof IllegalArgumentException
@@ -5229,12 +5308,70 @@ public final class Inicio extends Activity {
         } catch (PackageManager.NameNotFoundException error) {
             android.util.Log.w("MisMovimientos", "No se pudo leer la versión", error);
         }
-        texto(informacion, "Registro personal de ingresos y gastos. Los movimientos se guardan localmente en tu teléfono.",
+        texto(informacion, esReview()
+            ? "Funciona sin internet. Tus datos se guardan en este teléfono. Tú eliges si quieres exportarlos o compartirlos."
+            : "Registro personal de ingresos y gastos. Los movimientos se guardan localmente en tu teléfono.",
             15, cristal.gris, false);
         mostrarPagina(Pagina.APP, "", "Detalles de la app", ficha);
     }
 
+    private void explicarLecturaAvisos(boolean primeraVez) {
+        AlertDialog.Builder ventana = new DialogoPrivado().setTitle("¿Permites detectar avisos bancarios?")
+            .setMessage("Es opcional. Si aceptas, Android te pedirá acceso a las notificaciones. Mi Dinero usa los avisos "
+                + "de bancos, SMS y Gmail para sugerir movimientos de tus entidades registradas. Las sugerencias quedan "
+                + "por revisar en el teléfono. Puedes desactivar la detección cuando quieras en Ajustes.")
+            .setNegativeButton(primeraVez ? "Registrar a mano" : "Ahora no", (d, w) -> {
+                if (primeraVez) {
+                    ConsentimientoAvisos.guardar(this, false);
+                    Registro.etapaInicio(this, "");
+                }
+            })
+            .setPositiveButton("Permitir detección", (d, w) -> {
+                ConsentimientoAvisos.guardar(this, true);
+                if (primeraVez) Registro.etapaInicio(this, "");
+                if (!ConsentimientoAvisos.permitidoPorAndroid(this)) abrirPermisoAvisos();
+                else if (paginaActual == Pagina.AJUSTES) ajustes();
+            });
+        AlertDialog mostrada = ventana.setCancelable(!primeraVez).show();
+        if (primeraVez) configuracionInicial = mostrada;
+    }
+
+    private void ajustarLecturaAvisos() {
+        if (!ConsentimientoAvisos.concedido(this)) {
+            explicarLecturaAvisos(false);
+            return;
+        }
+        new DialogoPrivado().setTitle("Detección de avisos bancarios")
+            .setMessage(ConsentimientoAvisos.puedeLeer(this)
+                ? "Activada para tus entidades registradas."
+                : "Falta conceder a Mi Dinero el acceso a las notificaciones en Android.")
+            .setNegativeButton("Cerrar", null)
+            .setNeutralButton("Desactivar", (d, w) -> {
+                ConsentimientoAvisos.guardar(this, false);
+                if (paginaActual == Pagina.AJUSTES) ajustes();
+            })
+            .setPositiveButton("Permiso en Android", (d, w) -> abrirPermisoAvisos()).show();
+    }
+
+    private void abrirPermisoAvisos() {
+        try {
+            startActivityForResult(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), REQ_LECTURA_AVISOS);
+        } catch (android.content.ActivityNotFoundException noDisponible) {
+            avisoModal("Ajustes de Android", "Busca «Acceso a notificaciones» en los ajustes de tu teléfono.");
+        }
+    }
+
     private void notificaciones() {
+        if (esReview()) {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            } else {
+                startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            }
+            return;
+        }
         NotificationManager gestor = getSystemService(NotificationManager.class);
         boolean acceso = gestor.isNotificationListenerAccessGranted(
             new android.content.ComponentName(this, Avisos.class));

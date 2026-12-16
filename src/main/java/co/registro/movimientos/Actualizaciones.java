@@ -46,6 +46,7 @@ final class Actualizaciones {
 
     static synchronized void comprobarAlAbrir(Context contexto, Consumer<Version> disponible) {
         Context app = contexto.getApplicationContext();
+        if (app.checkSelfPermission(android.Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED) return;
         SharedPreferences opciones = datos(app);
         if (!opciones.getBoolean("consultar_auto", false)) return;
         String origen = fuente(app);

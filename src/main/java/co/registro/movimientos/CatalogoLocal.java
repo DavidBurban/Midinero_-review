@@ -40,6 +40,22 @@ final class CatalogoLocal {
         return opciones;
     }
 
+    static boolean tieneCuentaActiva(Context contexto, String nombre) {
+        SQLiteDatabase db = Registro.db(contexto);
+        String sql = "SELECT 1 FROM cuentas c JOIN tipos_cuenta t ON t.id=c.tipo_id "
+            + "WHERE c.activa=1 AND t.banco_id<>'efectivo'";
+        String[] argumentos = null;
+        if (nombre != null) {
+            EntidadFinanciera entidad = identificarEntidad(db, nombre);
+            if (entidad == null || entidad.perfil == EntidadFinanciera.Perfil.EFECTIVO) return false;
+            sql += " AND t.banco_id=?";
+            argumentos = new String[]{entidad.id};
+        }
+        try (Cursor c = db.rawQuery(sql + " LIMIT 1", argumentos)) {
+            return c.moveToFirst();
+        }
+    }
+
     static EntidadFinanciera identificarEntidad(Context contexto, String nombre) {
         return identificarEntidad(Registro.db(contexto), nombre);
     }

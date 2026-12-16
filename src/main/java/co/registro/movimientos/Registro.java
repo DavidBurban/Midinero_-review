@@ -112,7 +112,7 @@ final class Registro {
             try {
                 SQLiteDatabase writable = candidata.getWritableDatabase();
                 importarAnterior(contexto, writable);
-                asegurarCatalogoEfectivo(writable);
+                asegurarCatalogoEfectivo(writable, false);
             } catch (RuntimeException error) {
                 candidata.close();
                 throw error;
@@ -120,6 +120,18 @@ final class Registro {
             base = candidata;
         }
         return base.getWritableDatabase();
+    }
+
+    static synchronized String etapaInicio(Context contexto) {
+        try (Cursor c = db(contexto).rawQuery("SELECT valor FROM preferencias WHERE clave='configuracion_inicial_review'", null)) {
+            return c.moveToFirst() ? c.getString(0) : "";
+        }
+    }
+
+    static synchronized void etapaInicio(Context contexto, String etapa) {
+        ContentValues datos = new ContentValues();
+        datos.put("valor", etapa);
+        db(contexto).update("preferencias", datos, "clave='configuracion_inicial_review'", null);
     }
 
     static synchronized void prepararCheckpoint(Context contexto) {
@@ -138,12 +150,12 @@ final class Registro {
         }
     }
 
-    private static void asegurarCatalogoEfectivo(SQLiteDatabase db) {
+    static void asegurarCatalogoEfectivo(SQLiteDatabase db, boolean activa) {
         db.execSQL("INSERT OR IGNORE INTO bancos (id, nombre, activo) VALUES ('efectivo', 'Efectivo', 1)");
         db.execSQL("INSERT OR IGNORE INTO tipos_cuenta (id, banco_id, nombre, activo) "
             + "VALUES ('efectivo_general', 'efectivo', 'Billetera física', 1)");
         db.execSQL("INSERT OR IGNORE INTO cuentas (id, tipo_id, nombre, activa) "
-            + "VALUES ('catalogo_efectivo_general', 'efectivo_general', 'Principal', 0)");
+            + "VALUES ('catalogo_efectivo_general', 'efectivo_general', 'Principal', ?)", new Object[]{activa ? 1 : 0});
     }
 
     private static void importarAnterior(Context contexto, SQLiteDatabase db) {

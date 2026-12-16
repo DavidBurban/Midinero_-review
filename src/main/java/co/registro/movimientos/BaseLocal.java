@@ -30,7 +30,16 @@ final class BaseLocal extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        aplicar(contexto, db, 0, VERSION);
+        if (contexto.getPackageName().endsWith(".prueba")) {
+            // Las cuentas de ejemplo de la migración 004 se descartan solo al crear una base nueva.
+            aplicar(contexto, db, 0, 4);
+            db.delete("cuentas", null, null);
+            aplicar(contexto, db, 4, VERSION);
+            Registro.asegurarCatalogoEfectivo(db, true);
+            db.execSQL("INSERT INTO preferencias(clave,valor) VALUES ('configuracion_inicial_review','cuentas')");
+        } else {
+            aplicar(contexto, db, 0, VERSION);
+        }
         db.execSQL("PRAGMA application_id=" + APPLICATION_ID);
     }
 

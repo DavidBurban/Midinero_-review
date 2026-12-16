@@ -23,6 +23,8 @@ public final class Avisos extends NotificationListenerService {
     }
 
     @Override public void onNotificationPosted(StatusBarNotification aviso) {
+        boolean review = getPackageName().endsWith(".prueba");
+        if (review && !ConsentimientoAvisos.puedeLeer(this)) return;
         if ((aviso.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String paquete = aviso.getPackageName();
         String banco = Movimiento.bancoDePaquete(paquete);
@@ -39,6 +41,23 @@ public final class Avisos extends NotificationListenerService {
         } else {
             return;
         }
+        trabajo.execute(() -> {
+            try {
+                if (review) {
+                    synchronized (ConsentimientoAvisos.class) {
+                        if (ConsentimientoAvisos.puedeLeer(this)) procesar(aviso, banco, origen, true);
+                    }
+                } else {
+                    procesar(aviso, banco, origen, false);
+                }
+            } catch (RuntimeException error) {
+                android.util.Log.w("MiDinero", "No se pudo registrar el aviso", error);
+            }
+        });
+    }
+
+    private void procesar(StatusBarNotification aviso, String banco, String origen, boolean soloCuentasActivas) {
+        if (soloCuentasActivas && !CatalogoLocal.tieneCuentaActiva(this, banco.isEmpty() ? null : banco)) return;
         Bundle extras = aviso.getNotification().extras;
         if (extras == null) return;
         CharSequence cuerpo = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
@@ -49,16 +68,11 @@ public final class Avisos extends NotificationListenerService {
         if (texto.length() > 12000) return;
         Movimiento movimiento = Movimiento.leer(texto, banco);
         if (movimiento == null) return;
+        if (soloCuentasActivas && banco.isEmpty()
+                && !CatalogoLocal.tieneCuentaActiva(this, movimiento.bancoReportante)) return;
         String clave = aviso.getKey() + "/" + aviso.getPostTime();
-        long recibido = aviso.getPostTime();
-        trabajo.execute(() -> {
-            try {
-                String id = Registro.guardar(this, movimiento, origen, clave, recibido, texto);
-                if (id != null) recordar(id, movimiento.ingreso, !Registro.duplicados(this, id).isEmpty());
-            } catch (RuntimeException error) {
-                android.util.Log.w("MiDinero", "No se pudo registrar el aviso", error);
-            }
-        });
+        String id = Registro.guardar(this, movimiento, origen, clave, aviso.getPostTime(), texto);
+        if (id != null) recordar(id, movimiento.ingreso, !Registro.duplicados(this, id).isEmpty());
     }
 
     private void recordar(String id, boolean ingreso, boolean duplicado) {

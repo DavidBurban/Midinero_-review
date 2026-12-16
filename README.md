@@ -153,7 +153,7 @@ el menú de Android. La subida la gestiona Drive cuando hay conexión.
 | 1.7.20 Review | Cuatro apariencias, acceso directo a Presupuestos y recurrencias locales. |
 | 1.7.21 Review | Presupuestos semanales, quincenales, mensuales y anuales con arrastre opcional. |
 | 1.7.22 Review | Listas locales de movimientos con totales por moneda y CSV propio. |
-| 1.7.23 Review | Dictado opcional con el reconocimiento de voz sin conexión de Android. |
+| 1.7.23 Review | Configuración inicial, consentimiento para detectar avisos y dictado local opcional. |
 
 Consulta las versiones individuales en [CHANGELOG.md](CHANGELOG.md) y las
 causas de la corrección de Review en [el informe de 1.7.11](INFORME-REVIEW-1.7.11.md).
@@ -203,7 +203,10 @@ debe mostrar compilación 46 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 
-La actualización automática consulta el [repositorio público de distribución](https://github.com/DavidBurban/MiDinero-actualizaciones).
+Desde Review 1.7.23, **Ajustes → Actualizaciones** abre el canal en el
+navegador cuando el usuario lo elige. Review 1.7.23 funciona sin el permiso
+de Internet. El canal de distribución sigue separado del código fuente.
+[Repositorio de distribución](https://github.com/DavidBurban/MiDinero-actualizaciones)
 En el workflow de GitHub selecciona el canal que vas a publicar. El flujo
 verifica los metadatos y la firma del APK y comprueba la descarga pública antes
 de actualizar el índice HTTPS de esa edición. Estable requiere su clave
@@ -484,3 +487,19 @@ El documento [Continuidad de Mi Dinero](CONTINUIDAD.md) recoge los puntos de
 entrada, las pruebas, la compatibilidad de datos y el estado de la comparación
 funcional con MonAi. Abre la raíz del ZIP en Android Studio o clona el
 repositorio y abre la carpeta que contiene `settings.gradle`.
+
+
+## Configuración inicial y lectura de avisos en Review
+
+Una instalación nueva empieza con **Efectivo · Billetera física**. Cada persona
+puede usar solo Efectivo o elegir un banco del catálogo. Actualizar una
+instalación existente conserva las cuentas, los movimientos y los presupuestos.
+
+La detección está apagada al instalar o al actualizar por primera vez a
+Review 1.7.23. Para habilitarla se necesita aceptar en Mi Dinero y en el
+menú de acceso a notificaciones de Android. Los avisos de entidades con
+cuentas activas se guardan como sugerencias por revisar. El control está en
+**Ajustes → Detección de avisos bancarios**.
+
+Review no solicita acceso a Internet. Los datos quedan en el teléfono y la
+persona elige cuándo guardar o compartir un respaldo o un archivo exportado.

@@ -29,7 +29,7 @@ en Ajustes.
 | Función | Mi Dinero Review |
 |---|---|
 | Registro rápido desde texto y formulario | Disponible con lenguaje local, varios movimientos por frase, cuentas, alias y categorías sugeridas. |
-| Importación de avisos bancarios | Disponible con revisión y detección de duplicados. MonAi anuncia distintas automatizaciones según la plataforma. |
+| Importación de avisos bancarios | Disponible con revisión, detección de duplicados y consentimiento explícito. Desde Review 1.7.23 solo se detectan avisos de las entidades con una cuenta activa. MonAi anuncia distintas automatizaciones según la plataforma. |
 | Lectura de recibos | Mi Dinero admite texto y OCR local de imágenes o primera página de PDF. MonAi también anuncia el reenvío por correo. |
 | Inicio con resumen y visualización por categorías | Disponible con balance, gastos, filtros y anillo de reportes. |
 | Presupuesto por categoría y avisos de límite | Review 1.7.21 admite semanas, quincenas, meses y años por categoría, con avisos y arrastre opcional del saldo positivo en límites recurrentes. Los límites mensuales anteriores se conservan. |
