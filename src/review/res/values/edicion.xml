@@ -1,4 +1,4 @@
 <resources>
     <string name="nombre_app">Mi Dinero Review</string>
-    <string name="fuente_actualizaciones" translatable="false">https://raw.githubusercontent.com/DavidBurban/MiDinero-actualizaciones/main/review.json</string>
+    <string name="fuente_actualizaciones" translatable="false">https://raw.githubusercontent.com/DavidBurban/Midinero_-review/main/distribucion/review.json</string>
 </resources>

@@ -90,6 +90,8 @@ final class Actualizaciones {
         long revision;
         UvtDian.Valor uvt;
         boolean cambioUvt;
+        boolean errorDatos;
+        java.util.List<String> datosActualizados = new java.util.ArrayList<>();
     }
 
     static synchronized boolean vigente(Context contexto, ResultadoReview resultado) {
@@ -105,10 +107,12 @@ final class Actualizaciones {
         long ultimaUvt = opciones.getLong("ultima_uvt", 0);
         boolean consultarVersion = manual || venceConsulta(ahora, opciones.getLong("ultima_apertura", 0));
         boolean consultarUvt = manual || ultimaUvt <= 0 || ahora < ultimaUvt || ahora - ultimaUvt >= TimeUnit.DAYS.toMillis(1);
-        if (!consultarVersion && !consultarUvt) return false;
+        boolean consultarIndicadores = manual || venceDatos(ahora, opciones.getLong("ultima_indicadores", 0));
+        if (!consultarVersion && !consultarUvt && !consultarIndicadores) return false;
         SharedPreferences.Editor intento = opciones.edit();
         if (consultarVersion) intento.putLong("ultima_apertura", ahora);
         if (consultarUvt) intento.putLong("ultima_uvt", ahora);
+        if (consultarIndicadores) intento.putLong("ultima_indicadores", ahora);
         intento.apply();
         ConsultaReview consulta = new ConsultaReview();
         consultaEnCurso = consulta;
@@ -131,6 +135,23 @@ final class Actualizaciones {
                         resultado.uvt = UvtDian.consultar(consulta);
                     } catch (Exception error) {
                         resultado.errorUvt = true;
+                    }
+                }
+                if (consultarIndicadores && !consulta.cancelada) {
+                    LocalDate hoy = LocalDate.now(Registro.BOGOTA);
+                    for (String id : new String[]{DatosPublicos.TRM, DatosPublicos.IPC, DatosPublicos.SFC}) {
+                        try {
+                            DatosPublicos.Dato dato = DatosPublicos.consultar(id, consulta, hoy);
+                            if (dato != null) {
+                                synchronized (Actualizaciones.class) {
+                                    if (consultaEnCurso != consulta || !conectada(app)) return;
+                                    DatosPublicos.guardar(app, dato);
+                                }
+                                resultado.datosActualizados.add(id);
+                            }
+                        } catch (Exception error) {
+                            resultado.errorDatos = true;
+                        }
                     }
                 }
                 synchronized (Actualizaciones.class) {
@@ -197,6 +218,10 @@ final class Actualizaciones {
                 // Una falla de conexión o de la fuente no interrumpe el inicio ni el uso local.
             }
         }, "MiDinero-actualizacion-al-abrir").start();
+    }
+
+    static boolean venceDatos(long ahora, long anterior) {
+        return anterior <= 0L || ahora < anterior || ahora - anterior >= TimeUnit.DAYS.toMillis(1);
     }
 
     static boolean venceConsulta(long ahora, long anterior) {
@@ -278,6 +303,30 @@ final class Actualizaciones {
                     }
                 }
                 return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            if (consulta != null) consulta.terminar(conexion);
+            conexion.disconnect();
+        }
+    }
+
+    static byte[] leerHttpsBinario(String fuente, int limite, ConsultaReview consulta) throws IOException {
+        HttpsURLConnection conexion = (HttpsURLConnection) https(fuente).toURL().openConnection();
+        conexion.setConnectTimeout(15000);
+        conexion.setReadTimeout(20000);
+        conexion.setInstanceFollowRedirects(false);
+        conexion.setRequestProperty("Accept", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        try {
+            if (consulta != null) consulta.iniciar(conexion);
+            if (conexion.getResponseCode() != 200) throw new IOException("Fuente HTTPS no disponible.");
+            try (InputStream entrada = conexion.getInputStream();
+                 ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
+                byte[] bloque = new byte[8192];
+                for (int n; (n = entrada.read(bloque)) != -1;) {
+                    if (salida.size() + n > limite) throw new IOException("Archivo público demasiado grande.");
+                    salida.write(bloque, 0, n);
+                }
+                return salida.toByteArray();
             }
         } finally {
             if (consulta != null) consulta.terminar(conexion);

@@ -1,5 +1,26 @@
 # Historial de Mi Dinero
 
+## Review 1.7.30 · compilación 49
+
+### Añadido
+- Asistente inicial para elegir conectividad y permisos con explicaciones locales.
+- Motor Vosk en español empaquetado en Review para dictado sin conexión; el modelo ocupa cerca de 38 MB comprimido.
+- Conversión local de cantidades habladas a números, información económica pública y respaldo manual cifrado.
+
+### Modificado / Mejorado
+- Review queda identificada como 1.7.30; Estable conserva su versión y paquete.
+- Las consultas públicas usan fuentes identificadas y mantienen el último valor local si falla la actualización.
+- Se documentó cómo compilar Review y proteger la clave de firma en Windows.
+
+### Eliminado / Reemplazado
+- La prueba obsoleta de selección de idioma del motor anterior fue sustituida por una comprobación del idioma `es-CO` y del modelo incluido.
+
+### Alcance y limitaciones
+- El dictado local requiere permiso de micrófono cuando se usa y extrae el modelo empaquetado al almacenamiento privado durante el primer uso.
+- El catálogo bancario sigue siendo local; no se incorporó una fuente verificada de salario mínimo ni auxilio de transporte.
+- Los avisos de actualización verifican metadatos HTTPS; esta entrega no añade firma criptográfica propia para el manifiesto.
+- No se pudo comprobar el funcionamiento en un teléfono físico durante esta compilación.
+
 ## Review 1.7.25 · código 48
 
 ### Añadido

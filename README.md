@@ -1,8 +1,8 @@
 # Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.25 usa
-SQLite 19 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
+`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.30 usa
+SQLite 20 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
 distribuida usa SQLite 13.
 Estable migra desde SQLite 4 y Review desde SQLite 12. En una primera
 apertura desde 0.7.1 se importa el registro anterior una sola vez.
@@ -15,9 +15,10 @@ coordina con los accesos al repositorio de la app.
 
 ## Compilar y probar
 
-JDK 17 y Android SDK 35. Ejecutar ./gradlew assembleDebug o, en Windows,
-gradlew.bat assembleDebug. El APK de actualización debe usar la misma
-clave que el APK antiguo. La clave original no forma parte de este ZIP.
+JDK 17 y Android SDK 35. Para compilar Review en Windows, sigue la
+[guía paso a paso](GUIA-COMPILAR-WINDOWS.md). La APK de actualización debe
+usar la misma clave que la aplicación Review instalada; la clave se entrega
+por separado y nunca va dentro del ZIP de código.
 
 Las pruebas de escritorio se ejecutan con:
 python -m unittest discover -s database/tests -v
@@ -105,7 +106,7 @@ Mi Dinero usa `co.registro.movimientos`. Mi Dinero Review conserva
 `co.registro.movimientos.prueba` para actualizar la edición de prueba ya
 instalada. Android mantiene una base, configuración y permisos por paquete.
 
-En Review 1.7.25 se elige si usar la app con internet en la primera apertura.
+En Review 1.7.30 se elige si usar la app con internet en la primera apertura.
 La elección se cambia en **Ajustes → Conexión y actualizaciones**. Con conexión,
 la app busca versiones al abrir, como máximo cada seis horas, y consulta la UVT
 oficial una vez al día. También puedes pulsar **Buscar ahora**. Sin conexión,
@@ -124,7 +125,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.25 | 48 |
+| Review | `co.registro.movimientos.prueba` | 1.7.30 | 49 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -196,15 +197,15 @@ En **Ajustes → Directorio de entidades vigiladas**, busca por palabras de la r
 social, con o sin tildes. La lista abarca el directorio SFC incluido en la base local
 y conserva la escritura original de cada entidad.
 
-## Publicar Review 1.7.25 en GitHub
+## Publicar Review en GitHub
 
-1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio privado.
-2. Usa la etiqueta `v1.7.25` sobre el commit de la versión. Titula la entrega **Mi Dinero Review 1.7.25** y copia las notas del changelog.
-3. En **Attach binaries by dropping them here or selecting them**, debajo del editor de notas, adjunta `MiDinero-1.7.25-review.apk`. El ZIP del código puede adjuntarse en la misma sección. El cuadro de notas de GitHub admite otros tipos de adjuntos y rechaza `.apk`.
+1. Abre [New release](https://github.com/DavidBurban/Midinero_-review/releases/new) en el repositorio del proyecto.
+2. Usa una etiqueta para la versión que publiques y titula la entrega con su número. Copia las notas desde el changelog.
+3. Adjunta APK y ZIP como **Release assets** debajo de las notas; no pegues el APK en el editor de texto de GitHub.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.25
-debe mostrar compilación 48 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.30
+debe mostrar compilación 49 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
 

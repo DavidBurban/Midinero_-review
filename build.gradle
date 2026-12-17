@@ -25,12 +25,13 @@ android {
         review {
             dimension 'distribucion'
             applicationIdSuffix '.prueba'
-            versionCode 48
-            versionName "1.7.25"
+            versionCode 49
+            versionName "1.7.30"
         }
     }
 }
 
 dependencies {
     implementation files('libs/review/tesseract4android-4.9.0.aar')
+    reviewImplementation files('libs/voz/vosk-android-0.3.47.aar', 'libs/voz/jna-5.13.0.aar')
 }

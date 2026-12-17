@@ -26,8 +26,13 @@ public final class RespaldoSemanal extends JobService {
     }
 
     static boolean programar(Context contexto, boolean ahora) {
-        if (!datos(contexto).contains("carpeta")) return false;
         JobScheduler gestor = contexto.getSystemService(JobScheduler.class);
+        if (contexto.getPackageName().endsWith(".prueba")) {
+            gestor.cancel(SEMANAL);
+            gestor.cancel(AHORA);
+            return false;
+        }
+        if (!datos(contexto).contains("carpeta")) return false;
         ComponentName servicio = new ComponentName(contexto, RespaldoSemanal.class);
         JobInfo existente = gestor.getPendingJob(SEMANAL);
         if (existente == null && gestor.schedule(new JobInfo.Builder(SEMANAL, servicio)
@@ -48,6 +53,7 @@ public final class RespaldoSemanal extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters parametros) {
+        if (getPackageName().endsWith(".prueba")) return false;
         // Un servicio puede recibir los trabajos semanal e inmediato superpuestos.
         new Thread(() -> {
             try {

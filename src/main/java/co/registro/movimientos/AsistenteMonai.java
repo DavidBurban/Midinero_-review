@@ -83,7 +83,7 @@ public final class AsistenteMonai {
 
     public static Interpretacion interpretar(String frase, LocalDate hoy) {
         if (frase == null || frase.trim().isEmpty() || frase.length() > 12000) return null;
-        String texto = Movimiento.normalizar(frase);
+        String texto = NumeroHablado.convertir(Movimiento.normalizar(frase));
         if (FALLIDO.matcher(texto).find()) return null;
 
         LocalDate fecha = fecha(texto, hoy);
@@ -103,7 +103,7 @@ public final class AsistenteMonai {
         }
         Tipo tipo = entrada ? Tipo.INGRESO : traslado ? Tipo.TRANSFERENCIA : Tipo.GASTO;
         String sinMonto = (limpia.substring(0, importe.inicio) + " " + limpia.substring(importe.fin)).trim();
-        String sinVerbos = quitarVerbos(sinMonto);
+        String sinVerbos = quitarVerbos(sinMonto.replaceAll("\\by (?:pague|pago) (?:con|por) ", " con "));
         String origen = "";
         String destino = "";
         if (tipo == Tipo.TRANSFERENCIA) {

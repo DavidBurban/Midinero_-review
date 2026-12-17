@@ -48,13 +48,18 @@ final class Respaldo {
     private Respaldo() {}
 
     static void exportarSqlite(Context contexto, Uri destino) throws IOException {
+        exportarSqlite(contexto, destino, null);
+    }
+
+    static void exportarSqlite(Context contexto, Uri destino, char[] clave) throws IOException {
         File copia = File.createTempFile("mi-dinero-export-", ".sqlite", contexto.getCacheDir());
         try {
             prepararSqlite(contexto, copia);
             try (InputStream entrada = new FileInputStream(copia);
                  OutputStream salida = contexto.getContentResolver().openOutputStream(destino, "wt")) {
                 if (salida == null) throw new IOException("No se pudo abrir el destino seleccionado.");
-                copiarFlujo(entrada, salida);
+                if (clave == null) copiarFlujo(entrada, salida);
+                else CifradoRespaldo.escribir(entrada, salida, clave);
             }
         } finally {
             borrarSiExiste(copia);
@@ -79,6 +84,10 @@ final class Respaldo {
     }
 
     static Vista previsualizar(Context contexto, Uri origen) throws IOException {
+        return previsualizar(contexto, origen, null);
+    }
+
+    static Vista previsualizar(Context contexto, Uri origen, char[] clave) throws IOException {
         File dbDestino = contexto.getDatabasePath(NOMBRE_DB);
         File carpeta = dbDestino.getParentFile();
         if (carpeta == null) throw new IOException("No se encontró la carpeta de base de datos.");
@@ -89,7 +98,8 @@ final class Respaldo {
             try (InputStream entrada = contexto.getContentResolver().openInputStream(origen);
                  FileOutputStream salida = new FileOutputStream(temporal)) {
                 if (entrada == null) throw new IOException("No se pudo leer el archivo seleccionado.");
-                copiarFlujo(entrada, salida);
+                if (clave == null) copiarFlujo(entrada, salida);
+                else CifradoRespaldo.leer(entrada, salida, clave);
                 salida.getFD().sync();
             }
             Vista vista = validarArchivoSqlite(contexto, temporal);

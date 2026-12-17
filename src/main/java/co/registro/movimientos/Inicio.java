@@ -59,6 +59,8 @@ public final class Inicio extends Activity {
     private static final String[] TIPOS = {"Todos", "Ingresos", "Gastos", "Pendientes"};
     private static final int REQ_EXPORTAR_SQLITE = 101;
     private static final int REQ_RESTAURAR_SQLITE = 102;
+    private static final int REQ_EXPORTAR_CIFRADO = 112;
+    private static final int REQ_RESTAURAR_CIFRADO = 113;
     private static final int REQ_EXPORTAR_CSV = 103;
     private static final int REQ_CARPETA_RESPALDO = 104;
     private static final int REQ_EXPORTAR_CSV_CUENTA = 105;
@@ -88,7 +90,11 @@ public final class Inicio extends Activity {
     private View portada;
     private View lienzoVisible;
     private AlertDialog selectorExperiencia;
-    private AlertDialog configuracionInicial;
+    private ConfiguracionReview configuracionReview;
+    private Bundle configuracionRestaurada;
+    private boolean desbloqueado;
+    private android.os.CancellationSignal autenticar;
+    private LinearLayout cubiertaPrivacidad;
     private AlertDialog selectorConexion;
     private ListView listaDirectorio;
     private String consultaDirectorio = "";
@@ -126,14 +132,15 @@ public final class Inicio extends Activity {
     private final Runnable cambios = this::actualizarMovimientos;
 
     @Override protected void onCreate(Bundle estado) {
-        ExperienciaVisual modo = ExperienciaVisual.guardada(experiencia().getString("tema", null),
-            experiencia().getBoolean("modo_azul", false));
+        ExperienciaVisual modo = esReview() ? RotacionTemas.actual(experiencia(), System.currentTimeMillis())
+            : ExperienciaVisual.guardada(experiencia().getString("tema", null), experiencia().getBoolean("modo_azul", false));
         setTheme(temaAndroid(modo));
         super.onCreate(estado);
         cristal = new EstiloCristal(this, modo);
         RespaldoSemanal.programar(this, false);
         Actualizaciones.cancelarTrabajoAnterior(this);
         if (estado != null) {
+            configuracionRestaurada = estado.getBundle("configuracionReview");
             consultaActividad = estado.getString("consultaActividad", "");
             consultaDirectorio = estado.getString("consultaDirectorio", "");
             posicionDirectorio = estado.getInt("posicionDirectorio");
@@ -187,8 +194,11 @@ public final class Inicio extends Activity {
         aplicarPrivacidad();
         registrarAtajos();
         atenderEntrada();
-        if (estado == null || esReview() && (!Registro.etapaInicio(this).isEmpty() || !Actualizaciones.decidida(this)))
+        if (configuracionRestaurada != null && esReview()) {
+            getWindow().getDecorView().post(() -> abrirConfiguracionReview(configuracionRestaurada.getBoolean("primera")));
+        } else if (estado == null || esReview() && (!Registro.etapaInicio(this).isEmpty() || !Actualizaciones.decidida(this))) {
             selectorAlAbrir(getIntent());
+        }
     }
 
     private void crearPortada() {
@@ -205,8 +215,12 @@ public final class Inicio extends Activity {
     private void presentarLienzo(View vista) {
         if (vista != lienzoVisible) dictado.cancelar();
         lienzoVisible = vista;
-        setContentView(vista);
-        vista.requestApplyInsets();
+        if (requiereDesbloqueo()) {
+            cubrirFinanzas();
+        } else {
+            setContentView(vista);
+            vista.requestApplyInsets();
+        }
     }
 
     @Override protected void onResume() {
@@ -215,12 +229,27 @@ public final class Inicio extends Activity {
         cristal.halos(lienzoVisible, true);
         WidgetsFinanzas.actualizar(this);
         RecurrenciasAutomaticas.revisar(this);
-        if (esReview()) revisarConexion(false);
-        else Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
+        if (esReview()) {
+            if (configuracionReview != null && configuracionReview.visible()) configuracionReview.actualizarPermiso();
+            else if (paginaActual == Pagina.INICIO || paginaActual == Pagina.AJUSTES) {
+                ExperienciaVisual rotada = RotacionTemas.actual(experiencia(), System.currentTimeMillis());
+                if (rotada != cristal.experiencia) cambiarExperiencia(rotada);
+            }
+            revisarConexion(false);
+        } else Actualizaciones.comprobarAlAbrir(this, version -> runOnUiThread(() -> {
             actualizacionPendiente = version;
             mostrarActualizacionPendiente();
         }));
         mostrar();
+    }
+
+    @Override protected void onStop() {
+        if (BloqueoLocal.activo(this)) {
+            desbloqueado = false;
+            for (AlertDialog dialogo : new ArrayList<>(dialogosPrivados)) if (dialogo.isShowing()) dialogo.dismiss();
+            cubrirFinanzas();
+        }
+        super.onStop();
     }
 
     @Override protected void onPause() {
@@ -239,11 +268,13 @@ public final class Inicio extends Activity {
 
     @Override protected void onDestroy() {
         dictado.cancelar();
+        if (autenticar != null) autenticar.cancel();
         temporizadorActividad.removeCallbacks(busquedaDiferida);
         super.onDestroy();
     }
 
     private void atenderEntrada() {
+        if (requiereDesbloqueo()) return;
         Intent intent = getIntent();
         String accion = intent.getAction();
         if (Intent.ACTION_SEND.equals(accion)) {
@@ -319,9 +350,12 @@ public final class Inicio extends Activity {
 
     private void aplicarPrivacidad() {
         int bandera = android.view.WindowManager.LayoutParams.FLAG_SECURE;
-        if (privacidad().getBoolean("bloquear_capturas", false)) getWindow().addFlags(bandera);
+        if (BloqueoLocal.activo(this) || privacidad().getBoolean("bloquear_capturas", false)) getWindow().addFlags(bandera);
         else getWindow().clearFlags(bandera);
     }
+
+    private final java.util.Set<AlertDialog> dialogosPrivados =
+        java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
     private final class DialogoPrivado extends AlertDialog.Builder {
         DialogoPrivado() {
@@ -330,15 +364,68 @@ public final class Inicio extends Activity {
 
         @Override public AlertDialog create() {
             AlertDialog dialogo = super.create();
+            dialogosPrivados.add(dialogo);
             cristal.dialogo(dialogo.getWindow());
             if (cristal.moderna) dialogo.setOnShowListener(d -> {
                 if (dialogo.getWindow() != null) AnimacionesIos.expandir(dialogo.getWindow().getDecorView());
             });
-            if (privacidad().getBoolean("bloquear_capturas", false) && dialogo.getWindow() != null) {
+            if ((BloqueoLocal.activo(Inicio.this) || privacidad().getBoolean("bloquear_capturas", false))
+                    && dialogo.getWindow() != null) {
                 dialogo.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
             }
             return dialogo;
         }
+    }
+
+    private boolean requiereDesbloqueo() {
+        return BloqueoLocal.activo(this) && !desbloqueado;
+    }
+
+    private void cubrirFinanzas() {
+        if (cubiertaPrivacidad != null && cubiertaPrivacidad.isAttachedToWindow()) return;
+        cubiertaPrivacidad = campos();
+        cubiertaPrivacidad.setGravity(Gravity.CENTER);
+        cubiertaPrivacidad.setPadding(dp(32), dp(32), dp(32), dp(32));
+        cubiertaPrivacidad.setBackgroundColor(cristal.papel);
+        texto(cubiertaPrivacidad, "Mi Dinero está bloqueado", 24, cristal.tinta, true);
+        accionPagina(cubiertaPrivacidad, "Desbloquear", true, () -> solicitarBloqueo(() -> {
+            desbloqueado = true;
+            cubiertaPrivacidad = null;
+            presentarLienzo(lienzoVisible);
+            atenderEntrada();
+            selectorAlAbrir(getIntent());
+        }));
+        setContentView(cubiertaPrivacidad);
+    }
+
+    private void solicitarBloqueo(Runnable siAutoriza) {
+        if (autenticar != null) return;
+        if (!BloqueoLocal.disponible(this)) {
+            avisoModal("Bloqueo del dispositivo", "Configura primero el PIN, patrón o contraseña en Ajustes de Android.");
+            return;
+        }
+        try {
+            autenticar = BloqueoLocal.solicitar(this, verificado -> {
+                autenticar = null;
+                if (verificado && !isDestroyed() && !isFinishing()) siAutoriza.run();
+            });
+        } catch (RuntimeException noDisponible) {
+            avisoModal("Bloqueo del dispositivo", "Android no pudo abrir la pantalla de autenticación.");
+        }
+    }
+
+    private void ajustarBloqueo() {
+        boolean anterior = BloqueoLocal.activo(this);
+        new DialogoPrivado().setTitle("Bloqueo biométrico o con código")
+            .setMessage("Usa el bloqueo de Android al volver a Mi Dinero. Los widgets ocultan datos mientras esta protección está activada.")
+            .setNegativeButton("Cancelar", null).setPositiveButton(anterior ? "Desactivar" : "Activar", (d, w) ->
+                solicitarBloqueo(() -> {
+                    privacidad().edit().putBoolean("bloqueo_dispositivo", !anterior).apply();
+                    desbloqueado = !anterior;
+                    aplicarPrivacidad();
+                    WidgetsFinanzas.actualizar(this);
+                    ajustes();
+                })).show();
     }
 
     private void ajustarPrivacidad() {
@@ -366,7 +453,7 @@ public final class Inicio extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (paginaActual == Pagina.INICIO) super.onBackPressed();
+        if (requiereDesbloqueo() || paginaActual == Pagina.INICIO) super.onBackPressed();
         else volver();
     }
 
@@ -512,6 +599,8 @@ public final class Inicio extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle estado) {
         super.onSaveInstanceState(estado);
+        if (configuracionReview != null && configuracionReview.visible())
+            estado.putBundle("configuracionReview", configuracionReview.estado());
         estado.putString("consultaActividad", consultaActividad);
         estado.putString("consultaDirectorio", consultaDirectorio);
         estado.putInt("posicionDirectorio", listaDirectorio == null ? posicionDirectorio
@@ -622,14 +711,16 @@ public final class Inicio extends Activity {
                 avisoModal("No se pudo exportar CSV", error.getMessage());
             }
         } else if (requestCode == REQ_RESTAURAR_SQLITE) {
-            previsualizarRespaldo(uri);
+            previsualizarRespaldo(uri, null);
+        } else if (requestCode == REQ_EXPORTAR_CIFRADO || requestCode == REQ_RESTAURAR_CIFRADO) {
+            claveRespaldo(uri, requestCode == REQ_EXPORTAR_CIFRADO);
         }
     }
 
-    private void previsualizarRespaldo(Uri uri) {
+    private void previsualizarRespaldo(Uri uri, char[] clave) {
         new Thread(() -> {
             try {
-                Respaldo.Vista vista = Respaldo.previsualizar(getApplicationContext(), uri);
+                Respaldo.Vista vista = Respaldo.previsualizar(getApplicationContext(), uri, clave);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) vista.close();
                     else confirmarRespaldo(vista);
@@ -638,6 +729,8 @@ public final class Inicio extends Activity {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) avisoModal("Respaldo rechazado", error.getMessage());
                 });
+            } finally {
+                if (clave != null) Arrays.fill(clave, '\0');
             }
         }, "MiDinero-inspeccionar-respaldo").start();
     }
@@ -1574,7 +1667,7 @@ public final class Inicio extends Activity {
     }
 
     private View accesoDictado(EditText entrada, boolean conTexto) {
-        String etiqueta = "Dictar sin conexión";
+        String etiqueta = "Dictar";
         View control;
         if (conTexto) {
             Button boton = accion(etiqueta, false, () -> {});
@@ -1611,7 +1704,7 @@ public final class Inicio extends Activity {
         etiquetaDictado(control, "Cancelar dictado", true);
         dictado.iniciar(this, new DictadoLocal.Eventos() {
             @Override public void listo() {
-                Toast.makeText(Inicio.this, "Escuchando sin conexión…", Toast.LENGTH_SHORT).show();
+                Toast.makeText(Inicio.this, "Escuchando…", Toast.LENGTH_SHORT).show();
             }
 
             @Override public void texto(String frase) {
@@ -1628,7 +1721,7 @@ public final class Inicio extends Activity {
 
             @Override public void finalizado() {
                 controlDictado = null;
-                etiquetaDictado(control, "Dictar sin conexión", false);
+                etiquetaDictado(control, "Dictar", false);
             }
         });
     }
@@ -2146,7 +2239,8 @@ public final class Inicio extends Activity {
             texto(tarjeta, modo.descripcion, 13, muestra.gris, false);
             activarAcceso(tarjeta, modo.titulo, cristal.experiencia == modo, () -> {
                 experiencia().edit().putBoolean("recordar_modo_interfaz", recordar.isChecked())
-                    .putString("tema", modo.name()).putBoolean("modo_azul", modo == ExperienciaVisual.AZUL).apply();
+                    .putString("tema", modo.name()).putBoolean("modo_azul", modo == ExperienciaVisual.AZUL)
+                    .putLong("rotacion_ms", 0).apply();
                 dialogo.dismiss();
                 if (cristal.experiencia != modo) cambiarExperiencia(modo);
             });
@@ -2176,7 +2270,7 @@ public final class Inicio extends Activity {
         cristal = new EstiloCristal(this, modo);
         crearPortada();
         mostrar();
-        entradaPortada.setText(frase);
+        if (entradaPortada != null) entradaPortada.setText(frase);
         if (enAjustes) ajustes();
         else volverInicio();
     }
@@ -2184,7 +2278,7 @@ public final class Inicio extends Activity {
     private void selectorAlAbrir(Intent intento) {
         if (!Intent.ACTION_MAIN.equals(intento.getAction()) || !intento.hasCategory(Intent.CATEGORY_LAUNCHER)) return;
         getWindow().getDecorView().post(() -> {
-            if (isFinishing() || isDestroyed() || configurarPrimeraApertura()) return;
+            if (isFinishing() || isDestroyed() || requiereDesbloqueo() || configurarPrimeraApertura()) return;
             continuarInicio();
         });
     }
@@ -2198,45 +2292,23 @@ public final class Inicio extends Activity {
     }
 
     private boolean configurarPrimeraApertura() {
-        if (!esReview()) return false;
-        if (configuracionInicial != null && configuracionInicial.isShowing()) return true;
-        String etapa = Registro.etapaInicio(this);
-        if ("avisos".equals(etapa)) {
-            explicarLecturaAvisos(true);
-            return true;
-        }
-        if (!"cuentas".equals(etapa)) return false;
-        configuracionInicial = new DialogoPrivado().setTitle("Configura Mi Dinero")
-            .setMessage("Empiezas con Efectivo, tu billetera física. ¿Qué banco o billetera quieres registrar? "
-                + "Puedes seguir solo con Efectivo.\n\nMi Dinero funciona sin internet y guarda tus datos en este teléfono.")
-            .setCancelable(false)
-            .setNegativeButton("Seguir con Efectivo", (d, w) -> avanzarAConsentimiento())
-            .setPositiveButton("Elegir banco", (d, w) -> elegirBancoInicial()).show();
+        if (!esReview() || Registro.etapaInicio(this).isEmpty()) return false;
+        abrirConfiguracionReview(true);
         return true;
     }
 
-    private void elegirBancoInicial() {
-        ArrayList<EntidadFinanciera> entidades = CatalogoLocal.entidadesFinancieras(this);
-        entidades.removeIf(entidad -> entidad.perfil == EntidadFinanciera.Perfil.EFECTIVO);
-        entidades.add(CatalogoLocal.personalizada());
-        String[] nombres = entidades.stream().map(entidad -> entidad.nombre).toArray(String[]::new);
-        configuracionInicial = new DialogoPrivado().setTitle("¿Qué entidad usas?")
-            .setItems(nombres, (d, w) -> {
-                EntidadFinanciera entidad = entidades.get(w);
-                formularioCuenta("", entidad.id == null ? "" : entidad.id, null, this::avanzarAConsentimiento);
-            })
-            .setNegativeButton("Volver", (d, w) -> volverAConfiguracionInicial())
-            .setOnCancelListener(d -> volverAConfiguracionInicial()).show();
-    }
-
-    private void volverAConfiguracionInicial() {
-        configuracionInicial = null;
-        configurarPrimeraApertura();
-    }
-
-    private void avanzarAConsentimiento() {
-        Registro.etapaInicio(this, "avisos");
-        explicarLecturaAvisos(true);
+    private void abrirConfiguracionReview(boolean primera) {
+        if (isDestroyed() || isFinishing() || (configuracionReview != null && configuracionReview.visible())) return;
+        configuracionReview = new ConfiguracionReview(this, primera, cristal.experiencia, configuracionRestaurada, () -> {
+            configuracionReview = null;
+            dictado.cancelar();
+            if (!Actualizaciones.conectada(this)) actualizacionPendiente = null;
+            ExperienciaVisual elegida = RotacionTemas.actual(experiencia(), System.currentTimeMillis());
+            cambiarExperiencia(elegida);
+            revisarConexion(false);
+        });
+        configuracionRestaurada = null;
+        configuracionReview.mostrar();
     }
 
     private void sugerenciasPortada() {
@@ -4519,8 +4591,9 @@ public final class Inicio extends Activity {
         enlaceAjustes(preferencias, "Apariencia y experiencia", cristal.experiencia.titulo,
             this::mostrarSelectorExperiencia);
         if (esReview()) {
-            String voz = DictadoLocal.disponible(this) ? (mostrarMicrofono() ? "Activado" : "Apagado") : "No disponible en este teléfono";
-            enlaceAjustes(preferencias, "Dictado sin conexión", voz, this::ajustarDictado);
+            enlaceAjustes(preferencias, "Volver a configurar Mi Dinero", "Incluye la rotación de temas", () -> abrirConfiguracionReview(false));
+            enlaceAjustes(preferencias, "Indicadores económicos", resumenIndicadores(), () -> revisarConexion(true));
+            enlaceAjustes(preferencias, "Reconocimiento de voz", mostrarMicrofono() ? "Activado" : "Apagado", this::ajustarDictado);
         }
         if (esReview()) {
             String lecturaAvisos = ConsentimientoAvisos.puedeLeer(this) ? "Activada"
@@ -4531,6 +4604,8 @@ public final class Inicio extends Activity {
         enlaceAjustes(preferencias, "Reglas de avisos", null, this::verAlias);
         enlaceAjustes(preferencias, "Probar un aviso", null, this::probarAviso);
         enlaceAjustes(preferencias, "Privacidad visual", null, this::ajustarPrivacidad);
+        if (esReview()) enlaceAjustes(preferencias, "Bloqueo biométrico o con código", BloqueoLocal.activo(this)
+            ? "Activado" : "Apagado", this::ajustarBloqueo);
 
         LinearLayout acerca = grupoAjustes(ficha, "Sobre Mi Dinero");
         enlaceAjustes(acerca, "Detalles de la app", null, this::detalles);
@@ -4542,28 +4617,46 @@ public final class Inicio extends Activity {
         mostrarPagina(Pagina.AJUSTES, "", "Ajustes", ficha);
     }
 
-    private void ajustarDictado() {
-        if (!DictadoLocal.disponible(this)) {
-            avisoModal("Dictado sin conexión", "Compatible con Android 12 o posterior si el teléfono cuenta con reconocimiento de voz local. Puedes seguir usando el asistente con el teclado.");
-            return;
+    private String resumenIndicadores() {
+        if (!Actualizaciones.conectada(this)) return "Conserva los últimos valores guardados. Sin conexión.";
+        StringBuilder resumen = new StringBuilder();
+        for (String id : new String[]{DatosPublicos.TRM, DatosPublicos.IPC}) {
+            DatosPublicos.Dato dato = DatosPublicos.leer(this, id);
+            if (dato == null) continue;
+            if (resumen.length() > 0) resumen.append(" · ");
+            resumen.append(id.toUpperCase(java.util.Locale.ROOT)).append(" ").append(dato.valor)
+                .append(" · ").append(dato.desde);
+            if (dato.vencido(LocalDate.now(Registro.BOGOTA))) resumen.append(" (posiblemente desactualizado)");
         }
+        return resumen.length() == 0 ? "Aún no se han consultado fuentes oficiales." : resumen.toString();
+    }
+
+    private void ajustarDictado() {
         LinearLayout ficha = campos();
         CheckBox activar = new CheckBox(this);
-        activar.setText("Mostrar el micrófono en el asistente");
+        activar.setText("Mostrar el botón de dictado");
         activar.setChecked(mostrarMicrofono());
         ficha.addView(activar);
-        texto(ficha, "Usa el reconocimiento local de Android con español instalado. El texto queda listo para revisarlo antes de enviarlo.",
+        boolean sistema = preferenciasDictado().getBoolean("sistema", false);
+        texto(ficha, Actualizaciones.conectada(this) && sistema ? "Motor preferido · Voz de Android"
+            : "Motor preferido · Español incluido en la aplicación", 15, cristal.tinta, true);
+        texto(ficha, "El motor incluido funciona sin descargas. El permiso del micrófono se solicita al pulsar Dictar.",
             14, cristal.gris, false);
-        new DialogoPrivado().setTitle("Dictado sin conexión").setView(envolver(ficha))
-            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", (d, w) -> {
-                preferenciasDictado().edit().putBoolean("activo", activar.isChecked()).apply();
-                String frase = entradaPortada == null ? "" : entradaPortada.getText().toString();
-                entradaPortada = null;
-                crearPortada();
-                mostrar();
-                if (entradaPortada != null) entradaPortada.setText(frase);
-                ajustes();
-            }).show();
+        AlertDialog.Builder dialogo = new DialogoPrivado().setTitle("Reconocimiento de voz").setView(envolver(ficha))
+            .setNegativeButton("Cancelar", null).setPositiveButton("Usar motor local", (d, w) ->
+                guardarDictado(activar.isChecked(), false));
+        if (Actualizaciones.conectada(this)) dialogo.setNeutralButton("Voz de Android", (d, w) ->
+            new DialogoPrivado().setTitle("¿Autorizas usar el servicio de voz de Android?")
+                .setMessage("Se prefiere el motor local de Android si está disponible. De lo contrario, su proveedor puede recibir tu audio y transcripción. Si falla, vuelve al motor incluido en Mi Dinero. La aplicación nunca envía tus registros financieros.")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Autorizar voz de Android", (x, y) ->
+                    guardarDictado(true, true)).show());
+        dialogo.show();
+    }
+
+    private void guardarDictado(boolean activo, boolean sistema) {
+        dictado.cancelar();
+        preferenciasDictado().edit().putBoolean("activo", activo).putBoolean("sistema", sistema).apply();
+        cambiarExperiencia(cristal.experiencia);
     }
 
     private void preguntarConexion(boolean inicio) {
@@ -4584,7 +4677,10 @@ public final class Inicio extends Activity {
     private void elegirConexion(boolean conectar) {
         Actualizaciones.elegirConexion(this, conectar);
         if (conectar) revisarConexion(false);
-        else actualizacionPendiente = null;
+        else {
+            dictado.cancelar();
+            actualizacionPendiente = null;
+        }
         if (paginaActual == Pagina.AJUSTES) ajustes();
     }
 
@@ -4595,13 +4691,17 @@ public final class Inicio extends Activity {
         }
         boolean iniciada = Actualizaciones.comprobarReview(this, manual, resultado -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed() || !Actualizaciones.vigente(this, resultado)) return;
-            if (resultado.cambioUvt && paginaActual == Pagina.AJUSTES) ajustes();
+            if ((resultado.cambioUvt || !resultado.datosActualizados.isEmpty()) && paginaActual == Pagina.AJUSTES) ajustes();
             if (manual) {
                 String version = resultado.errorVersion ? "El canal de versiones no está disponible en este momento."
                     : resultado.version == null ? "No se encontró una versión nueva." : "Hay una versión nueva.";
                 String fiscal = resultado.errorUvt ? "No se pudo comprobar la UVT oficial. Se conserva el valor guardado."
                     : resultado.uvt == null ? "" : "La DIAN publica " + dinero(BigDecimal.valueOf(resultado.uvt.pesos))
                         + " para " + resultado.uvt.anio + ". Se respetan los valores que hayas configurado manualmente.";
+                if (resultado.errorDatos) fiscal += (fiscal.isEmpty() ? "" : "\n\n")
+                    + "Algún indicador oficial no respondió. Se conservan sus últimos valores válidos.";
+                if (!resultado.datosActualizados.isEmpty()) fiscal += (fiscal.isEmpty() ? "" : "\n\n")
+                    + "Indicadores actualizados: " + String.join(", ", resultado.datosActualizados) + ".";
                 if (resultado.version == null) avisoModal("Resultado de la búsqueda", version + "\n\n" + fiscal);
                 else if (!fiscal.isEmpty()) android.widget.Toast.makeText(this, fiscal, android.widget.Toast.LENGTH_LONG).show();
             }
@@ -4680,7 +4780,8 @@ public final class Inicio extends Activity {
     }
 
     private void mostrarActualizacionPendiente() {
-        if (actualizacionPendiente == null || !hasWindowFocus() || isFinishing() || isDestroyed()) return;
+        if (actualizacionPendiente == null || !hasWindowFocus() || isFinishing() || isDestroyed() || requiereDesbloqueo()
+                || configuracionReview != null && configuracionReview.visible()) return;
         Actualizaciones.Version version = actualizacionPendiente;
         actualizacionPendiente = null;
         boolean activas = esReview() ? Actualizaciones.conectada(this)
@@ -4729,6 +4830,7 @@ public final class Inicio extends Activity {
     }
 
     private String resumenRespaldoEnAjustes() {
+        if (esReview()) return "Copias manuales con contraseña";
         android.content.SharedPreferences datos = RespaldoSemanal.datos(this);
         if (!datos.contains("carpeta")) return "Copia semanal desactivada";
         long ultimo = datos.getLong("ultimo", 0);
@@ -4737,14 +4839,80 @@ public final class Inicio extends Activity {
         return estado;
     }
 
+    private void opcionesCifrado(boolean exportar) {
+        Intent archivo = new Intent(exportar ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(exportar ? "application/octet-stream" : "*/*");
+        if (exportar) archivo.putExtra(Intent.EXTRA_TITLE, "MiDinero-" + LocalDate.now(Registro.BOGOTA) + ".mdc");
+        startActivityForResult(archivo, exportar ? REQ_EXPORTAR_CIFRADO : REQ_RESTAURAR_CIFRADO);
+    }
+
+    private void claveRespaldo(Uri archivo, boolean exportar) {
+        LinearLayout ficha = campos();
+        EditText clave = campo(ficha, "Contraseña del respaldo", "", false);
+        clave.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText repetir = exportar ? campo(ficha, "Repite la contraseña", "", false) : null;
+        if (repetir != null) repetir.setInputType(clave.getInputType());
+        texto(ficha, "Usa de 8 a 256 caracteres. La contraseña se necesita para restaurar la copia.",
+            14, cristal.gris, false);
+        AlertDialog dialogo = new DialogoPrivado().setTitle(exportar ? "Cifrar respaldo" : "Abrir respaldo cifrado")
+            .setView(envolver(ficha)).setNegativeButton("Cancelar", null).setPositiveButton("Continuar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int n = clave.length();
+            if (n < 8 || n > 256) {
+                clave.setError("Escribe de 8 a 256 caracteres.");
+                return;
+            }
+            if (repetir != null && !android.text.TextUtils.equals(clave.getText(), repetir.getText())) {
+                repetir.setError("Las contraseñas son distintas.");
+                return;
+            }
+            char[] secreto = new char[n];
+            clave.getText().getChars(0, n, secreto, 0);
+            clave.getText().clear();
+            if (repetir != null) repetir.getText().clear();
+            dialogo.dismiss();
+            if (!exportar) {
+                previsualizarRespaldo(archivo, secreto);
+                return;
+            }
+            new Thread(() -> {
+                String mensaje;
+                try {
+                    Respaldo.exportarSqlite(getApplicationContext(), archivo, secreto);
+                    mensaje = "Copia cifrada guardada en la ubicación que elegiste.";
+                } catch (IOException | RuntimeException error) {
+                    mensaje = "No se completó la copia. Elige una ubicación con espacio y vuelve a intentarlo.";
+                } finally {
+                    Arrays.fill(secreto, '\0');
+                }
+                String resultado = mensaje;
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) avisoModal("Respaldo cifrado", resultado);
+                });
+            }, "MiDinero-exportar-cifrado").start();
+        });
+    }
+
     private void menuRespaldo() {
+        if (esReview()) {
+            new DialogoPrivado().setTitle("Respaldo y portabilidad").setItems(new String[]{
+                "Exportar respaldo cifrado", "Restaurar respaldo cifrado",
+                "Archivos SQLite y CSV (sin cifrar)"
+            }, (d, i) -> {
+                if (i == 2) menuRespaldoClasico(); else opcionesCifrado(i == 0);
+            }).setNegativeButton("Cerrar", null).show();
+            return;
+        }
+        menuRespaldoClasico();
+    }
+
+    private void menuRespaldoClasico() {
         ArrayList<String> opciones = new ArrayList<>(Arrays.asList(
             "Subir a Google Drive / Guardar respaldo",
             "Restaurar respaldo SQLite (.sqlite)",
-            "Exportar movimientos para hoja de cálculo (.csv)",
-            "Copia semanal automática"
+            "Exportar movimientos para hoja de cálculo (.csv)"
         ));
-        if (getPackageName().endsWith(".prueba")) opciones.add("Importar movimientos CSV");
+        opciones.add(esReview() ? "Importar movimientos CSV" : "Copia semanal automática");
         new DialogoPrivado().setTitle("Respaldo y portabilidad")
             .setItems(opciones.toArray(new String[0]), (d, i) -> {
                 String fecha = LocalDate.now(Registro.BOGOTA).toString();
@@ -4764,7 +4932,7 @@ public final class Inicio extends Activity {
                         .setPositiveButton("Guardar en teléfono", (x, w) -> startActivityForResult(
                             new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                                 .setType("text/csv").putExtra(Intent.EXTRA_TITLE, nombre), REQ_EXPORTAR_CSV)).show();
-                } else if (i == 3) opcionesRespaldoSemanal();
+                } else if (!esReview()) opcionesRespaldoSemanal();
                 else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORTAR_CSV);
             }).setNegativeButton("Cerrar", null).show();
@@ -5008,10 +5176,6 @@ public final class Inicio extends Activity {
     }
 
     private void formularioCuenta(String sugerida, String bancoInicial, CuentasLocales.Saldo anterior) {
-        formularioCuenta(sugerida, bancoInicial, anterior, null);
-    }
-
-    private void formularioCuenta(String sugerida, String bancoInicial, CuentasLocales.Saldo anterior, Runnable alGuardar) {
         LinearLayout caja = campos();
         ArrayList<EntidadFinanciera> entidades = CatalogoLocal.entidadesFinancieras(this);
         entidades.add(CatalogoLocal.personalizada());
@@ -5040,7 +5204,7 @@ public final class Inicio extends Activity {
         EditText otroTipo = campo(especial, "Tipo de cuenta o producto", "", false);
         SelectorTitular selectorTitular = new SelectorTitular(caja,
             anterior == null ? null : PoliticaCuentas.titular(this, anterior.id));
-        String alias = anterior == null ? (alGuardar == null ? "" : "Principal")
+        String alias = anterior == null ? ""
             : CatalogoLocal.aliasCuenta(this, anterior.id);
         EditText nombre = campo(caja, "Nombre de la cuenta", alias, false);
         EditText moneda = campo(caja, "Moneda, ej. COP", anterior == null ? CatalogoLocal.COP : anterior.moneda, false);
@@ -5149,12 +5313,7 @@ public final class Inicio extends Activity {
         });
         seleccionarEntidad.accept(actual);
         AlertDialog dialogo = new DialogoPrivado().setTitle(anterior == null ? "Nueva cuenta" : "Editar entidad y producto")
-            .setView(envolver(caja)).setNegativeButton("Cancelar", (d, w) -> {
-                if (alGuardar != null) elegirBancoInicial();
-            }).setOnCancelListener(d -> {
-                if (alGuardar != null) elegirBancoInicial();
-            }).setPositiveButton("Guardar", null).show();
-        if (alGuardar != null) configuracionInicial = dialogo;
+            .setView(envolver(caja)).setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).show();
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             EntidadFinanciera e = (EntidadFinanciera) entidad.getSelectedItem();
             if (e == null) return;
@@ -5194,8 +5353,7 @@ public final class Inicio extends Activity {
                     limite, exenta.getVisibility() == View.VISIBLE && exenta.isChecked(),
                     selectorTitular.externa(), selectorTitular.nombre());
                 dialogo.dismiss();
-                if (alGuardar != null) alGuardar.run();
-                else if (anterior == null) mostrarCuentas();
+                if (anterior == null) mostrarCuentas();
                 else detalleCuenta(anterior.id);
             } catch (IllegalArgumentException | android.database.sqlite.SQLiteException error) {
                 avisoModal("Revisa los datos", error instanceof IllegalArgumentException
@@ -5374,7 +5532,8 @@ public final class Inicio extends Activity {
         texto(informacion, "Creada por Cristian David Burbano Sevillano", 16, cristal.tinta, true);
         try {
             android.content.pm.PackageInfo instalada = getPackageManager().getPackageInfo(getPackageName(), 0);
-            texto(informacion, "Versión " + instalada.versionName + " · Compilación " + instalada.getLongVersionCode(),
+            texto(informacion, (esReview() ? "Mi Dinero " + instalada.versionName + " Review · Versión de prueba · Compilación "
+                    : "Versión " + instalada.versionName + " · Compilación ") + instalada.getLongVersionCode(),
                 14, cristal.gris, false);
             texto(informacion, getPackageName(), 13, cristal.gris, false);
         } catch (PackageManager.NameNotFoundException error) {
@@ -5387,33 +5546,20 @@ public final class Inicio extends Activity {
         mostrarPagina(Pagina.APP, "", "Detalles de la app", ficha);
     }
 
-    private void explicarLecturaAvisos(boolean primeraVez) {
-        AlertDialog.Builder ventana = new DialogoPrivado().setTitle("¿Permites detectar avisos bancarios?")
-            .setMessage("Es opcional. Si aceptas, Android te pedirá acceso a las notificaciones. Mi Dinero usa los avisos "
-                + "de bancos, SMS y Gmail para sugerir movimientos de tus entidades registradas. Las sugerencias quedan "
-                + "por revisar en el teléfono. Puedes desactivar la detección cuando quieras en Ajustes.")
-            .setNegativeButton(primeraVez ? "Registrar a mano" : "Ahora no", (d, w) -> {
-                if (primeraVez) {
-                    ConsentimientoAvisos.guardar(this, false);
-                    Registro.etapaInicio(this, "");
-                    continuarInicio();
-                }
-            })
+    private void explicarLecturaAvisos() {
+        new DialogoPrivado().setTitle("¿Permites detectar avisos bancarios?")
+            .setMessage("Android permite leer títulos y textos de las notificaciones. Mi Dinero analiza localmente los avisos de entidades registradas y descarta los códigos de verificación. Los avisos no se transmiten. Este permiso no autoriza transferencias ni retiros y puedes revocarlo en Ajustes.")
+            .setNegativeButton("Ahora no", null)
             .setPositiveButton("Permitir detección", (d, w) -> {
                 ConsentimientoAvisos.guardar(this, true);
-                if (primeraVez) Registro.etapaInicio(this, "");
-                if (!ConsentimientoAvisos.permitidoPorAndroid(this)) {
-                    if (!abrirPermisoAvisos() && primeraVez) continuarInicio();
-                } else if (primeraVez) continuarInicio();
+                if (!ConsentimientoAvisos.permitidoPorAndroid(this)) abrirPermisoAvisos();
                 else if (paginaActual == Pagina.AJUSTES) ajustes();
-            });
-        AlertDialog mostrada = ventana.setCancelable(!primeraVez).show();
-        if (primeraVez) configuracionInicial = mostrada;
+            }).show();
     }
 
     private void ajustarLecturaAvisos() {
         if (!ConsentimientoAvisos.concedido(this)) {
-            explicarLecturaAvisos(false);
+            explicarLecturaAvisos();
             return;
         }
         new DialogoPrivado().setTitle("Detección de avisos bancarios")
