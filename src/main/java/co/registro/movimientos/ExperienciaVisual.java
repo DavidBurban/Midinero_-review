@@ -4,7 +4,8 @@ enum ExperienciaVisual {
     CLASICA("Clásica Verde", "Interfaz original", false),
     AZUL("Azul Liquid Glass", "Cristal zafiro y cielo", true),
     VERDE("Verde Liquid Glass", "Cristal bosque y jade", true),
-    ROJA("Roja Liquid Glass", "Cristal granate y coral", true);
+    ROJA("Roja Liquid Glass", "Cristal granate y coral", true),
+    MARFIL("Marfil diario", "Tarjetas claras y acento petróleo", true);
 
     final String titulo;
     final String descripcion;

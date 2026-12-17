@@ -43,6 +43,7 @@ final class ConfiguracionReview {
     private boolean cambioTema;
     private int frecuencia = 1;
     private ExperienciaVisual tema;
+    private String iconoLanzador;
 
     ConfiguracionReview(Activity app, boolean primera, ExperienciaVisual actual, Bundle estado, Runnable terminar) {
         this.app = app;
@@ -54,6 +55,7 @@ final class ConfiguracionReview {
         avisos = ConsentimientoAvisos.concedido(app);
         voz = app.getSharedPreferences("dictado", Activity.MODE_PRIVATE).getBoolean("activo", false);
         tema = actual;
+        iconoLanzador = primera ? IconoLanzador.CLASICO : IconoLanzador.seleccionado(app);
         rotacion = experiencia.getLong("rotacion_ms", 0) > 0;
         for (int i = 0; i < INTERVALOS.length; i++) {
             if (INTERVALOS[i] == experiencia.getLong("rotacion_ms", 0)) frecuencia = i;
@@ -66,6 +68,7 @@ final class ConfiguracionReview {
             avisos = estado.getBoolean("avisos");
             voz = estado.getBoolean("voz");
             tema = ExperienciaVisual.guardada(estado.getString("tema"), false);
+            iconoLanzador = estado.getString("iconoLanzador", iconoLanzador);
             rotacion = estado.getBoolean("rotacion");
             cambioTema = estado.getBoolean("cambioTema");
             frecuencia = estado.getInt("frecuencia");
@@ -82,6 +85,7 @@ final class ConfiguracionReview {
         datos.putBoolean("avisos", avisos);
         datos.putBoolean("voz", voz);
         datos.putString("tema", tema.name());
+        datos.putString("iconoLanzador", iconoLanzador);
         datos.putBoolean("rotacion", rotacion);
         datos.putBoolean("cambioTema", cambioTema);
         datos.putInt("frecuencia", frecuencia);
@@ -164,8 +168,16 @@ final class ConfiguracionReview {
                 break;
             case 4:
                 texto("«Gasté quince mil pesos en el almuerzo y pagué con Nequi» puede proponerte un gasto de $15.000 COP en Alimentación, con Nequi si ya está registrada. Revisa y corrige la propuesta antes de guardar.");
-                texto("El modelo de español viene en la APK. El micrófono se pide al pulsar Dictar. Puedes escribir y registrar a mano si dejas esta opción apagada.");
-                casilla("Mostrar el botón de dictado local", voz, valor -> voz = valor);
+                texto("Para usar el dictado sin conexión, descarga una vez el modelo de español (~39 MB). Se guarda en este teléfono. Solo se conecta al tocar Descargar; el audio y tus finanzas no se envían. Puedes omitirlo y seguir registrando a mano. El permiso del micrófono se pide al pulsar Dictar.");
+                CheckBox activarVoz = new CheckBox(app);
+                activarVoz.setText("Mostrar el botón de dictado local");
+                activarVoz.setChecked(voz);
+                activarVoz.setOnCheckedChangeListener((v, marcada) -> voz = marcada);
+                cuerpo.addView(activarVoz);
+                cuerpo.addView(DescargaVozReview.crear(app, estilo, () -> {
+                    voz = true;
+                    activarVoz.setChecked(true);
+                }));
                 break;
             case 5:
                 apariencia();
@@ -184,7 +196,7 @@ final class ConfiguracionReview {
 
     private void conectividad() {
         radio(cuerpo, "Sin conexión", "Con conexión", conexion, valor -> conexion = valor);
-        texto("Sin conexión. Registro manual y automático compatible, voz en español en el teléfono y sin consultas de red propias. Los indicadores y el directorio pueden quedar desactualizados. No hay avisos de nuevas versiones. La voz local puede ser menos precisa.");
+        texto("Sin conexión. El registro manual y los avisos compatibles funcionan localmente. No hay consultas automáticas; si lo pides, puedes descargar una vez el modelo de voz y luego dictar sin red. Los indicadores podrían quedar desactualizados y no habrá avisos de nuevas versiones.");
         texto("Con conexión. Consulta indicadores oficiales, directorio y nuevas versiones. Usa datos móviles y las fuentes pueden conocer tu dirección IP. El dictado del sistema es opcional y podría procesar audio externamente con un consentimiento aparte.");
         texto("Los registros financieros se guardan en el teléfono en ambos modos.");
     }
@@ -208,20 +220,44 @@ final class ConfiguracionReview {
     }
 
     private void apariencia() {
-        RadioGroup temas = new RadioGroup(app);
+        LinearLayout temas = vertical();
         for (ExperienciaVisual modo : ExperienciaVisual.values()) {
             EstiloCristal muestra = new EstiloCristal(app, modo);
             RadioButton fila = new RadioButton(app);
             fila.setId(View.generateViewId());
-            fila.setText(modo.titulo + "\n" + modo.descripcion + " · Balance del mes");
+            fila.setText(modo.titulo + "\n" + modo.descripcion);
             fila.setTextColor(muestra.tinta);
-            fila.setMinHeight(dp(60));
-            fila.setBackground(muestra.tarjetaLectura());
+            fila.setMinHeight(dp(56));
             temas.addView(fila);
-            if (modo == tema) temas.check(fila.getId());
-            fila.setOnClickListener(v -> { tema = modo; cambioTema = true; });
+            if (modo == tema) fila.setChecked(true);
+            fila.setOnClickListener(v -> {
+                tema = modo;
+                cambioTema = true;
+                for (int i = 0; i < temas.getChildCount(); i++) {
+                    View hijo = temas.getChildAt(i);
+                    if (hijo instanceof RadioButton) ((RadioButton) hijo).setChecked(hijo == fila);
+                }
+            });
+            View previa = PrevisualizacionTema.crear(app, muestra);
+            LinearLayout.LayoutParams previaParams = new LinearLayout.LayoutParams(-1, -2);
+            previaParams.leftMargin = dp(12);
+            previaParams.rightMargin = dp(4);
+            previaParams.bottomMargin = dp(10);
+            temas.addView(previa, previaParams);
+            previa.setOnClickListener(v -> {
+                tema = modo;
+                cambioTema = true;
+                for (int i = 0; i < temas.getChildCount(); i++) {
+                    View hijo = temas.getChildAt(i);
+                    if (hijo instanceof RadioButton) ((RadioButton) hijo).setChecked(hijo == fila);
+                }
+            });
         }
         cuerpo.addView(temas);
+        texto(cuerpo, "Icono de la aplicación", 18, estilo.tinta);
+        texto(cuerpo, "Elige el icono que aparecerá en el inicio de Android. Solo se aplicará al finalizar la configuración.");
+        cuerpo.addView(SelectorIconoLanzador.crearVista(app, estilo, iconoLanzador,
+            elegido -> iconoLanzador = elegido));
         casilla("Rotar automáticamente", rotacion, valor -> {
             rotacion = valor;
             cambioTema = true;
@@ -251,13 +287,20 @@ final class ConfiguracionReview {
         texto("Conectividad · " + (conexion ? "Con conexión" : "Sin conexión"));
         texto("Acceso a notificaciones · " + (ConsentimientoAvisos.permitidoPorAndroid(app) ? "Concedido por Android" : "Sin permiso"));
         texto("Detección automática · " + (avisos ? (ConsentimientoAvisos.permitidoPorAndroid(app) ? "Activada" : "Pendiente del permiso de Android") : "Apagada"));
-        texto("Reconocimiento de voz · " + (voz ? "Disponible al pulsar Dictar" : "Apagado"));
+        texto("Reconocimiento de voz · " + (!voz ? "Apagado" : ModeloVozLocal.disponible(app)
+            ? "Modelo local listo" : "Activado; falta descargar el modelo para dictar sin conexión"));
         texto("Tema · " + tema.titulo);
+        texto("Icono · " + (IconoLanzador.CIRUELA.equals(iconoLanzador) ? "Moneda Ciruela" : "Clásico"));
         texto("Rotación · " + (rotacion ? FRECUENCIAS[frecuencia] + " · " + participantes.size() + " temas" : "Apagada"));
         texto("Privacidad · Almacenamiento local y respaldo manual");
     }
 
     private void guardar() {
+        if (app.getPackageName().endsWith(".prueba") && !IconoLanzador.aplicar(app, iconoLanzador)) {
+            android.widget.Toast.makeText(app, "No se pudo cambiar el icono; se conservó la opción segura.",
+                android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         Actualizaciones.elegirConexion(app, conexion);
         ConsentimientoAvisos.guardar(app, avisos);
         app.getSharedPreferences("dictado", Activity.MODE_PRIVATE).edit().putBoolean("activo", voz).apply();

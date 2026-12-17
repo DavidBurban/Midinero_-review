@@ -7,18 +7,12 @@ import android.media.MediaRecorder;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.function.BooleanSupplier;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 
 final class VozEmpaquetada {
-    private static final String MODELO = "vosk-model-small-es-0.42";
     private static final int FRECUENCIA = 16_000;
 
     private VozEmpaquetada() {}
@@ -55,7 +49,7 @@ final class VozEmpaquetada {
         }
     }
 
-    // Recibe audio lineal PCM mono de 16 kHz, sin encabezado, para verificar el modelo incluido.
+    // Recibe audio lineal PCM mono de 16 kHz, sin encabezado, usando el modelo local descargado.
     static String transcribir(Context contexto, InputStream audio) throws Exception {
         try (Model modelo = new Model(preparar(contexto).getAbsolutePath());
              Recognizer voz = new Recognizer(modelo, FRECUENCIA)) {
@@ -75,27 +69,8 @@ final class VozEmpaquetada {
     }
 
     private static synchronized File preparar(Context app) throws IOException {
-        File carpeta = app.getNoBackupFilesDir();
-        File modelo = new File(carpeta, MODELO);
-        if (new File(modelo, "am/final.mdl").isFile()) return modelo;
-        Path temporal = Files.createTempDirectory(carpeta.toPath(), "voz-");
-        try (ZipInputStream entrada = new ZipInputStream(app.getAssets().open("voz/" + MODELO + ".zip"))) {
-            for (ZipEntry archivo; (archivo = entrada.getNextEntry()) != null;) {
-                Path destino = temporal.resolve(archivo.getName()).normalize();
-                if (!destino.startsWith(temporal.resolve(MODELO))) throw new IOException("Modelo inválido.");
-                if (archivo.isDirectory()) Files.createDirectories(destino);
-                else {
-                    Files.createDirectories(destino.getParent());
-                    Files.copy(entrada, destino);
-                }
-            }
-            Files.move(temporal.resolve(MODELO), modelo.toPath(), StandardCopyOption.ATOMIC_MOVE);
-            return modelo;
-        } finally {
-            try (java.util.stream.Stream<Path> rutas = Files.walk(temporal)) {
-                for (Path ruta : (Iterable<Path>) rutas.sorted(java.util.Comparator.reverseOrder())::iterator)
-                    Files.deleteIfExists(ruta);
-            }
-        }
+        File modelo = ModeloVozLocal.directorio(app);
+        if (ModeloVozLocal.disponible(app)) return modelo;
+        throw new IOException("Descarga el modelo de español para usar el dictado offline.");
     }
 }

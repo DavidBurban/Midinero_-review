@@ -83,6 +83,7 @@ public final class Inicio extends Activity {
     private final DictadoLocal dictado = new DictadoLocal();
     private View controlDictado;
     private EditText entradaPortada;
+    private String borradorAsistente = "";
     private Actualizaciones.Version actualizacionPendiente;
     private boolean leyendoComprobante;
     private LinearLayout contenido;
@@ -134,13 +135,16 @@ public final class Inicio extends Activity {
     @Override protected void onCreate(Bundle estado) {
         ExperienciaVisual modo = esReview() ? RotacionTemas.actual(experiencia(), System.currentTimeMillis())
             : ExperienciaVisual.guardada(experiencia().getString("tema", null), experiencia().getBoolean("modo_azul", false));
+        if (!esReview() && modo == ExperienciaVisual.MARFIL) modo = ExperienciaVisual.CLASICA;
         setTheme(temaAndroid(modo));
         super.onCreate(estado);
+        if (esReview()) IconoLanzador.reparar(this);
         cristal = new EstiloCristal(this, modo);
         RespaldoSemanal.programar(this, false);
         Actualizaciones.cancelarTrabajoAnterior(this);
         if (estado != null) {
             configuracionRestaurada = estado.getBundle("configuracionReview");
+            borradorAsistente = estado.getString("borradorAsistente", "");
             consultaActividad = estado.getString("consultaActividad", "");
             consultaDirectorio = estado.getString("consultaDirectorio", "");
             posicionDirectorio = estado.getInt("posicionDirectorio");
@@ -624,6 +628,7 @@ public final class Inicio extends Activity {
         estado.putInt("filtroTipo", filtroTipo);
         estado.putString("mesSeleccionado", mesSeleccionado.toString());
         estado.putString("pagina", paginaActual.name());
+        estado.putString("borradorAsistente", borradorAsistente);
         estado.putString("idDetalle", idDetalle);
         estado.putInt("posicionInicio", paginaActual == Pagina.INICIO ? pantalla.getScrollY() : posicionInicio);
         estado.putInt("posicionAjustes", posicionAjustes);
@@ -1615,7 +1620,6 @@ public final class Inicio extends Activity {
         tarjeta.setElevation(dp(3));
         LinearLayout acciones = fila(tarjeta);
         EditText entrada = entradaAsistente(acciones);
-        if (entradaPortada != null) entrada.setText(entradaPortada.getText());
         entradaPortada = entrada;
         if (mostrarMicrofono()) acciones.addView(accesoDictado(entrada, false));
         botonesAsistente(acciones, entrada, () -> enviarAsistente(entrada, false));
@@ -1636,6 +1640,15 @@ public final class Inicio extends Activity {
         entrada.setPadding(dp(10), 0, dp(4), 0);
         entrada.setBackgroundColor(Color.TRANSPARENT);
         fila.addView(entrada, new LinearLayout.LayoutParams(0, dp(48), 1));
+        entrada.setText(borradorAsistente);
+        entrada.setSelection(entrada.length());
+        entrada.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                borradorAsistente = s.toString();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
         return entrada;
     }
 
@@ -1712,7 +1725,8 @@ public final class Inicio extends Activity {
                 String actual = entrada.getText().toString().trim();
                 entrada.setText(actual.isEmpty() ? frase : actual + " " + frase);
                 entrada.setSelection(entrada.length());
-                Toast.makeText(Inicio.this, "Revisa el texto y pulsa Enviar.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(Inicio.this,
+                    "Transcripción editable. Al enviarla, el asistente prepara una vista previa.", Toast.LENGTH_SHORT).show();
             }
 
             @Override public void error(String mensaje) {
@@ -1763,6 +1777,19 @@ public final class Inicio extends Activity {
         AsistenteMonai.Consulta consulta = comprobante ? null : AsistenteMonai.consulta(frase);
         if (consulta != null) {
             responderAsistente(frase, consulta);
+            return;
+        }
+        if (!comprobante && esReview() && AsistenteMonai.requiereAclaracionMonto(frase)) {
+            AsistenteMonai.Interpretacion alternativa = AsistenteMonai.alternativaCienMilLucas(frase, hoy);
+            String aclaracion = alternativa != null
+                ? "«Cien mil lucas» mezcla dos escalas: podría significar $100.000 o $100.000.000 COP. "
+                    + "No se guardó nada. Elige explícitamente $100.000 o edita la frase."
+                : "La frase mezcla dos escalas monetarias. No se eligió ni guardó un importe; escribe el valor en cifras para aclararlo.";
+            AlertDialog.Builder dialogo = new DialogoPrivado().setTitle("Aclara el monto")
+                .setMessage(aclaracion).setNegativeButton("Editar frase", null);
+            if (alternativa != null) dialogo.setPositiveButton("Usar $100.000", (d, w) ->
+                confirmarAsistente(alternativa, frase, CatalogoLocal.COP));
+            dialogo.show();
             return;
         }
         if (!comprobante) {
@@ -2073,27 +2100,44 @@ public final class Inicio extends Activity {
     }
 
     private void chatAsistente() {
-        LinearLayout ficha = campos();
-        LinearLayout opciones = tarjetaPagina(ficha, 12);
+        LinearLayout conversacion = campos();
+        LinearLayout opciones = tarjetaPagina(conversacion, 12);
         opciones.setBackground(cristal.superficieAsistente(false));
         String[] sugerencias = {"¿Cómo voy este mes?", "¿Cuánto puedo gastar hoy?", "Resumen de gastos hormiga"};
         for (String sugerencia : sugerencias) {
             accionPagina(opciones, sugerencia, false, () -> responderAsistente(sugerencia, AsistenteMonai.consulta(sugerencia)));
         }
         accionPagina(opciones, "Leer comprobante", false, this::elegirComprobante);
-        LinearLayout barra = fila(ficha);
-        barra.setBackground(cristal.superficieAsistente(false));
-        EditText entrada = entradaAsistente(barra);
-        if (mostrarMicrofono()) barra.addView(accesoDictado(entrada, false));
-        botonesAsistente(barra, entrada, () -> enviarAsistente(entrada, true));
         for (int i = historialAsistente.size() - 1; i >= 0; i--) {
             String[] turno = historialAsistente.get(i);
-            LinearLayout burbuja = tarjetaPagina(ficha, 14);
+            LinearLayout burbuja = tarjetaPagina(conversacion, 14);
             burbuja.setBackground(cristal.superficieAsistente(true));
             texto(burbuja, turno[0], 14, cristal.verde, true);
             texto(burbuja, turno[1], 16, cristal.tinta, false);
         }
-        mostrarPagina(Pagina.ASISTENTE, "", "Asistente", ficha);
+
+        LinearLayout marco = marcoPagina(Pagina.ASISTENTE, "", "Asistente");
+        lectura = envolver(conversacion);
+        lectura.setFillViewport(true);
+        marco.addView(lectura, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout barra = new LinearLayout(this);
+        barra.setOrientation(LinearLayout.HORIZONTAL);
+        barra.setGravity(Gravity.CENTER_VERTICAL);
+        int margen = margenPortada();
+        barra.setPadding(margen, dp(4), margen, dp(8));
+        barra.setBackground(cristal.superficieAsistente(false));
+        EditText entrada = entradaAsistente(barra);
+        if (mostrarMicrofono()) barra.addView(accesoDictado(entrada, false));
+        botonesAsistente(barra, entrada, () -> enviarAsistente(entrada, true));
+        marco.addView(barra, new LinearLayout.LayoutParams(-1, -2));
+        Pagina destino = destinoNavegacion(Pagina.ASISTENTE);
+        if (cristal.moderna && destino != null)
+            marco.addView(navegacionPortada(destino), new LinearLayout.LayoutParams(-1, -2));
+        if (esReview()) getWindow().setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
+        presentarLienzo(cristal.pagina(marco));
+        if (cristal.moderna) AnimacionesIos.cambiarPagina(lectura);
     }
 
     private void agregarTurno(String pregunta, String respuesta) {
@@ -2235,8 +2279,13 @@ public final class Inicio extends Activity {
         for (ExperienciaVisual modo : opciones) {
             EstiloCristal muestra = new EstiloCristal(this, modo);
             LinearLayout tarjeta = tarjetaPagina(lista, 10);
-            texto(tarjeta, modo.titulo, 17, muestra.verde, true);
+            texto(tarjeta, modo.titulo, 17, muestra.marfil ? muestra.tinta : muestra.verde, true);
             texto(tarjeta, modo.descripcion, 13, muestra.gris, false);
+            View previa = PrevisualizacionTema.crear(this, muestra);
+            LinearLayout.LayoutParams previaParams = new LinearLayout.LayoutParams(-1, -2);
+            previaParams.topMargin = dp(8);
+            previaParams.bottomMargin = dp(2);
+            tarjeta.addView(previa, previaParams);
             activarAcceso(tarjeta, modo.titulo, cristal.experiencia == modo, () -> {
                 experiencia().edit().putBoolean("recordar_modo_interfaz", recordar.isChecked())
                     .putString("tema", modo.name()).putBoolean("modo_azul", modo == ExperienciaVisual.AZUL)
@@ -2254,6 +2303,7 @@ public final class Inicio extends Activity {
             case AZUL: return R.style.TemaZafiro;
             case VERDE: return R.style.TemaJade;
             case ROJA: return R.style.TemaCoral;
+            case MARFIL: return R.style.TemaMarfil;
             default: return R.style.TemaCristal;
         }
     }
@@ -2374,6 +2424,7 @@ public final class Inicio extends Activity {
         switch (cristal.experiencia) {
             case AZUL: return COLORES_AZULES;
             case ROJA: return COLORES_ROJOS;
+            case MARFIL: return new int[]{0xff286d63, 0xff5c9e91, 0xffd45c52, 0xffc08b45, 0xff6582a0, 0xff8a789e};
             default: return COLORES_GASTO;
         }
     }
@@ -2404,9 +2455,9 @@ public final class Inicio extends Activity {
         LinearLayout bloque = cristal.moderna ? tarjetaPagina(contenido, 12) : contenido;
         if (cristal.moderna) bloque.setBackground(cristal.balance());
         LinearLayout mes = fila(bloque);
-        int tonoBalance = cristal.moderna ? 0xfff2f8ff : cristal.tinta;
+        int tonoBalance = cristal.moderna && !cristal.marfil ? 0xfff2f8ff : cristal.tinta;
         mes.setPadding(0, dp(7), 0, 0);
-        texto(columna(mes), capitalizar(nombreMes), 17, cristal.moderna ? tonoBalance : cristal.verde, true);
+        texto(columna(mes), capitalizar(nombreMes), 17, cristal.moderna && !cristal.marfil ? tonoBalance : cristal.verde, true);
         Button anteriorMes = botonMes(false);
         anteriorMes.setOnClickListener(v -> cambiarMes(-1));
         mes.addView(anteriorMes);
@@ -2417,12 +2468,12 @@ public final class Inicio extends Activity {
         boolean discreto = privacidad().getBoolean("ocultar_montos", false);
         LinearLayout saldo = fila(bloque);
         LinearLayout rotulo = columna(saldo);
-        texto(rotulo, "Balance del mes", 14, cristal.moderna ? tonoBalance : cristal.gris, false);
+        texto(rotulo, "Balance del mes", 14, cristal.moderna && !cristal.marfil ? tonoBalance : cristal.gris, false);
         TextView cifra = texto(rotulo, totalVisible(resumenMes.balanceCent), 46, tonoBalance, true);
         cifra.setLetterSpacing(-.055f);
         cifraPortada(cifra, "balance", resumenMes.balanceCent);
         saldo.addView(accesoConIcono(discreto ? IconoPortada.Tipo.OCULTO : IconoPortada.Tipo.OJO,
-            discreto ? "Mostrar montos" : "Ocultar montos", cristal.moderna ? tonoBalance : cristal.verde, 48, () -> {
+            discreto ? "Mostrar montos" : "Ocultar montos", cristal.moderna && !cristal.marfil ? tonoBalance : cristal.verde, 48, () -> {
                 historialAsistente.clear();
                 privacidad().edit().putBoolean("ocultar_montos", !discreto).apply();
                 WidgetsFinanzas.actualizar(this);
@@ -4590,6 +4641,9 @@ public final class Inicio extends Activity {
         LinearLayout preferencias = grupoAjustes(ficha, "Preferencias");
         enlaceAjustes(preferencias, "Apariencia y experiencia", cristal.experiencia.titulo,
             this::mostrarSelectorExperiencia);
+        if (esReview()) enlaceAjustes(preferencias, "Icono de la aplicación",
+            IconoLanzador.CIRUELA.equals(IconoLanzador.seleccionado(this)) ? "Moneda Ciruela" : "Clásico",
+            () -> SelectorIconoLanzador.mostrar(this, cristal));
         if (esReview()) {
             enlaceAjustes(preferencias, "Volver a configurar Mi Dinero", "Incluye la rotación de temas", () -> abrirConfiguracionReview(false));
             enlaceAjustes(preferencias, "Indicadores económicos", resumenIndicadores(), () -> revisarConexion(true));
@@ -4639,9 +4693,10 @@ public final class Inicio extends Activity {
         ficha.addView(activar);
         boolean sistema = preferenciasDictado().getBoolean("sistema", false);
         texto(ficha, Actualizaciones.conectada(this) && sistema ? "Motor preferido · Voz de Android"
-            : "Motor preferido · Español incluido en la aplicación", 15, cristal.tinta, true);
-        texto(ficha, "El motor incluido funciona sin descargas. El permiso del micrófono se solicita al pulsar Dictar.",
+            : "Motor preferido · Español descargado en el teléfono", 15, cristal.tinta, true);
+        texto(ficha, "El modelo se descarga una vez para dictar sin conexión. El permiso del micrófono se solicita al pulsar Dictar.",
             14, cristal.gris, false);
+        ficha.addView(DescargaVozReview.crear(this, cristal, () -> activar.setChecked(true)));
         AlertDialog.Builder dialogo = new DialogoPrivado().setTitle("Reconocimiento de voz").setView(envolver(ficha))
             .setNegativeButton("Cancelar", null).setPositiveButton("Usar motor local", (d, w) ->
                 guardarDictado(activar.isChecked(), false));

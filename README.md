@@ -1,7 +1,7 @@
 # Mi Dinero
 
 Proyecto Android en Java, SDK 35 y Android 10 o posterior. La base conserva
-`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.30 usa
+`mi-dinero.sqlite` y `application_id = 0x4D4D3038`. Review 1.7.32 usa
 SQLite 20 y admite respaldos de versiones anteriores. La edición Estable 1.7.10
 distribuida usa SQLite 13.
 Estable migra desde SQLite 4 y Review desde SQLite 12. En una primera
@@ -106,7 +106,7 @@ Mi Dinero usa `co.registro.movimientos`. Mi Dinero Review conserva
 `co.registro.movimientos.prueba` para actualizar la edición de prueba ya
 instalada. Android mantiene una base, configuración y permisos por paquete.
 
-En Review 1.7.30 se elige si usar la app con internet en la primera apertura.
+En Review 1.7.32 se elige si usar la app con internet en la primera apertura.
 La elección se cambia en **Ajustes → Conexión y actualizaciones**. Con conexión,
 la app busca versiones al abrir, como máximo cada seis horas, y consulta la UVT
 oficial una vez al día. También puedes pulsar **Buscar ahora**. Sin conexión,
@@ -125,7 +125,7 @@ se conserva en `src/estable/congelado/` para comprobar la migración.
 | Canal | Paquete | Versión | Código Android |
 |---|---|---:|---:|
 | Estable | `co.registro.movimientos` | 1.7.10 | 36 |
-| Review | `co.registro.movimientos.prueba` | 1.7.30 | 49 |
+| Review | `co.registro.movimientos.prueba` | 1.7.32 | 52 |
 
 Desde el detalle de una cuenta, usa **Titular de la cuenta** para distinguir
 una cuenta propia de la de otra persona. Usa la misma etiqueta para las cuentas
@@ -204,10 +204,15 @@ y conserva la escritura original de cada entidad.
 3. Adjunta APK y ZIP como **Release assets** debajo de las notas; no pegues el APK en el editor de texto de GitHub.
 4. Selecciona **Pre-release** y publica. La audiencia del repositorio privado determina quién puede descargar los archivos.
 
-Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.30
-debe mostrar compilación 49 y el paquete `co.registro.movimientos.prueba`.
+Comprueba la instalación en **Ajustes → Detalles de la app**. Review 1.7.32
+debe mostrar compilación 52 y el paquete `co.registro.movimientos.prueba`.
 Actualiza sobre la Review anterior con el APK firmado para conservar sus datos.
 Estable 1.7.10 usa la compilación 36 y el paquete `co.registro.movimientos`.
+
+El dictado offline de Review es opcional. En la bienvenida o en Ajustes, toca
+**Descargar modelo de voz en español** (aprox. 39 MB) con internet. Al terminar,
+la transcripción se procesa localmente y puede usarse en modo avión. Si omites
+la descarga, el registro manual sigue disponible y la APK ocupa menos espacio.
 
 Los avisos automáticos de nuevas versiones requieren que el índice de Review
 esté disponible públicamente por HTTPS. La consulta de la UVT usa la DIAN

@@ -94,6 +94,14 @@ final class DictadoLocal {
     private void escucharLocal(Context app, Eventos oyente) {
         if (eventos != oyente) return;
         cerrarSistema();
+        if (!ModeloVozLocal.disponible(app)) {
+            principal.post(() -> {
+                if (eventos != oyente) return;
+                oyente.error("Descarga el modelo de español en Ajustes para usar el dictado sin conexión.");
+                cancelar();
+            });
+            return;
+        }
         new Thread(() -> {
             String frase = "";
             try {

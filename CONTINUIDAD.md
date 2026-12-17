@@ -92,16 +92,17 @@ datos financieros se guardan en el teléfono.
 
 ## Probar el dictado en el teléfono
 
-1. En un dispositivo con Android 12 o posterior y reconocimiento de voz en el
-   dispositivo, abrir **Ajustes → Dictado sin conexión** y activar el micrófono.
-2. Volver a Inicio o abrir el asistente. La primera pulsación solicita el
-   permiso de Android. Tras concederlo, volver a pulsar el micrófono para
-   dictar. Si el motor necesita el idioma, instalar español en los ajustes de
-   reconocimiento de voz de Android.
+1. En la bienvenida de Review, o desde **Ajustes → Reconocimiento de voz**,
+   pulsa **Descargar modelo de español**. La descarga requiere internet y se
+   verifica con SHA-256; luego el modelo queda en almacenamiento privado.
+2. Activa el botón de dictado. La primera pulsación del micrófono solicita el
+   permiso de Android; después puedes dictar sin conexión y sin instalar un
+   paquete de idioma del sistema.
 3. Dictar «15 mil de almuerzo en Nequi». El texto queda en el campo de entrada.
    Revisar el texto, pulsar **Enviar** y después confirmar el movimiento.
-4. Con modo avión, probar que el dictado funciona con un modelo de español ya
-   instalado. El asistente por teclado está disponible desde Android 10.
+4. Con modo avión, probar que el dictado funciona después de descargar el
+   modelo una vez. Si no se descarga, el registro manual y por teclado siguen
+   disponibles desde Android 10.
 
 
 ## Verificar la privacidad de avisos

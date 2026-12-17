@@ -33,6 +33,7 @@ final class EstiloCristal {
     final boolean oscuro;
     final ExperienciaVisual experiencia;
     final boolean moderna;
+    final boolean marfil;
     final int tinta;
     final int gris;
     final int verde;
@@ -50,20 +51,21 @@ final class EstiloCristal {
         this.contexto = contexto;
         this.experiencia = experiencia;
         moderna = experiencia.moderna;
+        marfil = experiencia == ExperienciaVisual.MARFIL;
         oscuro = (contexto.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
         boolean azul = experiencia == ExperienciaVisual.AZUL;
         boolean rojoTema = experiencia == ExperienciaVisual.ROJA;
-        tinta = rojoTema ? tono(0xffffedf2, 0xff391729) : azul ? tono(0xffedf6ff, 0xff102748) : tono(0xfff0f6e9, 0xff17291f);
-        gris = rojoTema ? tono(0xffe5b9c5, 0xff73465a) : azul ? tono(0xffafc7e5, 0xff324f78) : tono(0xffb6c5b7, 0xff4c6255);
-        verde = rojoTema ? tono(0xffffbfcf, 0xff8b1d48) : azul ? tono(0xff7dd3fc, 0xff1646a6) : tono(0xffb8e6ae, 0xff176146);
-        rojo = rojoTema ? tono(0xffffb898, 0xffa34a1b) : azul ? tono(0xffff8da1, 0xff9f163f) : tono(0xfff8c0a4, 0xff934b31);
+        tinta = marfil ? tono(0xfff4f2ed, 0xff20242a) : rojoTema ? tono(0xffffedf2, 0xff391729) : azul ? tono(0xffedf6ff, 0xff102748) : tono(0xfff0f6e9, 0xff17291f);
+        gris = marfil ? tono(0xffa8adb3, 0xff72777f) : rojoTema ? tono(0xffe5b9c5, 0xff73465a) : azul ? tono(0xffafc7e5, 0xff324f78) : tono(0xffb6c5b7, 0xff4c6255);
+        verde = marfil ? tono(0xffa8ded2, 0xff286d63) : rojoTema ? tono(0xffffbfcf, 0xff8b1d48) : azul ? tono(0xff7dd3fc, 0xff1646a6) : tono(0xffb8e6ae, 0xff176146);
+        rojo = marfil ? tono(0xffffb4a9, 0xffd45c52) : rojoTema ? tono(0xffffb898, 0xffa34a1b) : azul ? tono(0xffff8da1, 0xff9f163f) : tono(0xfff8c0a4, 0xff934b31);
         ambar = azul ? tono(0xfffbbf24, 0xff874700) : tono(0xffffc57c, 0xff835000);
-        papel = rojoTema ? tono(0xff250e1a, 0xffffe8ee) : azul ? tono(0xff061326, 0xffd6e9ff) : tono(0xff151f19, 0xfff5f6ed);
-        superficie = rojoTema ? tono(0xff442036, 0xfffff5f7) : azul ? tono(0xff142f52, 0xffecf6ff) : tono(0xff202e25, 0xfffdfdf8);
-        menta = rojoTema ? tono(0xff63324d, 0xfffbd8e5) : azul ? tono(0xff1f4d80, 0xffc8e6ff) : tono(0xff283d2e, 0xffe4efda);
-        arena = rojoTema ? tono(0xff563729, 0xffffe7d7) : azul ? tono(0xff2e3155, 0xffe7e5ff) : tono(0xff3b3028, 0xfff4e8d8);
-        primario = rojoTema ? tono(0xffad3763, 0xff981c4a) : azul ? tono(0xff2552b6, 0xff1d4ed8)
+        papel = marfil ? tono(0xff171a1e, 0xfff4f2ed) : rojoTema ? tono(0xff250e1a, 0xffffe8ee) : azul ? tono(0xff061326, 0xffd6e9ff) : tono(0xff151f19, 0xfff5f6ed);
+        superficie = marfil ? tono(0xff252a30, 0xffffffff) : rojoTema ? tono(0xff442036, 0xfffff5f7) : azul ? tono(0xff142f52, 0xffecf6ff) : tono(0xff202e25, 0xfffdfdf8);
+        menta = marfil ? tono(0xff293b38, 0xffe2efeb) : rojoTema ? tono(0xff63324d, 0xfffbd8e5) : azul ? tono(0xff1f4d80, 0xffc8e6ff) : tono(0xff283d2e, 0xffe4efda);
+        arena = marfil ? tono(0xff3a3026, 0xfff1e8db) : rojoTema ? tono(0xff563729, 0xffffe7d7) : azul ? tono(0xff2e3155, 0xffe7e5ff) : tono(0xff3b3028, 0xfff4e8d8);
+        primario = marfil ? tono(0xff84c9bb, 0xff286d63) : rojoTema ? tono(0xffad3763, 0xff981c4a) : azul ? tono(0xff2552b6, 0xff1d4ed8)
             : moderna ? tono(0xff216854, 0xff12604b) : tono(0xffc2eab2, 0xff1b503b);
         sobrePrimario = moderna ? Color.WHITE : tono(0xff183322, Color.WHITE);
     }
@@ -96,7 +98,7 @@ final class EstiloCristal {
         ventana.getDecorView().setSystemUiVisibility(banderas);
 
         FrameLayout marco = new FrameLayout(contexto);
-        if (moderna) {
+        if (moderna && !marfil) {
             FondoLiquidoDrawable fondo = new FondoLiquidoDrawable(oscuro, experiencia);
             marco.setBackground(fondo);
             fondo.vincular(marco);
@@ -124,6 +126,7 @@ final class EstiloCristal {
 
     Drawable balance() {
         switch (experiencia) {
+            case MARFIL: return tarjetaPlana(26, superficie, separador());
             case ROJA: return vidrio(30, tono(0xbb49152f, 0xd485214d));
             case VERDE: return vidrio(30, tono(0xbb0f392b, 0xd41a624c));
             default: return vidrio(30, tono(0xbb091e42, 0xd4103670));
@@ -131,6 +134,7 @@ final class EstiloCristal {
     }
 
     Drawable tarjetaLectura() {
+        if (marfil) return tarjetaPlana(22, superficie, separador());
         if (moderna) return vidrioConTinte(24, tono(0x92202020, 0x9fffffff), false);
         GradientDrawable tarjeta = relleno(24, superficie);
         tarjeta.setStroke(dp(1), separador());
@@ -138,6 +142,7 @@ final class EstiloCristal {
     }
 
     Drawable superficieAsistente(boolean leve) {
+        if (marfil) return tarjetaPlana(24, leve ? menta : superficie, separador());
         if (moderna) return vidrioConTinte(30, leve ? tono(0xc4202020, 0xcdffffff) : tono(0xed202020, 0xeaffffff), !leve);
         int luz = oscuro ? (leve ? 0x6639553e : 0xef344c3a) : (leve ? 0xcccfe3c7 : 0xfafffff9);
         int base = oscuro ? 0xee22382d : 0xe0e0edda;
@@ -149,6 +154,7 @@ final class EstiloCristal {
 
     int separador() {
         switch (experiencia) {
+            case MARFIL: return tono(0xff3c4548, 0xffdedbd3);
             case AZUL: return tono(0xff335480, 0xffb7d4f4);
             case ROJA: return tono(0xff694057, 0xffebc9d8);
             default: return tono(0xff34463a, 0xffdce4d7);
@@ -160,6 +166,7 @@ final class EstiloCristal {
     }
 
     Drawable boton(int radio, boolean principal) {
+        if (marfil) return botonSolido(radio, principal ? primario : superficie);
         if (moderna) {
             Drawable cara = vidrio(radio, principal ? primario : tono(0x26ffffff, 0x52ffffff));
             return new RippleDrawable(ColorStateList.valueOf(0x2cffffff), cara, relleno(radio, Color.WHITE));
@@ -189,6 +196,12 @@ final class EstiloCristal {
         forma.setColor(color);
         forma.setCornerRadius(dp(radio));
         return forma;
+    }
+
+    private Drawable tarjetaPlana(int radio, int color, int borde) {
+        GradientDrawable tarjeta = relleno(radio, color);
+        tarjeta.setStroke(dp(1), borde);
+        return tarjeta;
     }
 
     private Drawable vidrioConTinte(int radio, int tinte, boolean saturado) {
@@ -238,6 +251,12 @@ final class EstiloCristal {
 
     void dialogo(Window ventana) {
         if (ventana == null) return;
+        if (marfil) {
+            ventana.setBackgroundDrawable(new InsetDrawable(tarjetaPlana(26, superficie, separador()), dp(14), dp(8), dp(14), dp(8)));
+            ventana.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            ventana.setDimAmount(.38f);
+            return;
+        }
         int tinte = moderna ? superficie : tono(0xff203735, 0xfff4faf7);
         Drawable flotante = vidrio(28, tinte);
         ventana.setBackgroundDrawable(new InsetDrawable(flotante, dp(14), dp(8), dp(14), dp(8)));

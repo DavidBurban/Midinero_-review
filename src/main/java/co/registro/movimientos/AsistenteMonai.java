@@ -37,10 +37,20 @@ public final class AsistenteMonai {
     }
 
     private static final long MAXIMO_CENT = 99_999_999_999_999L;
-    private static final String TERMINO = "(?:cop[ \\t]*)?\\$?[ \\t]*([0-9]+(?:[.,][0-9]+)*)(?:[ \\t]*(millones|millon|mil|lucas?|k)\\b)?";
+    private static final String TERMINO = "(?:cop[ \\t]*)?\\$?[ \\t]*([0-9]+(?:[.,][0-9]+)*)(?:[ \\t]*(millones|millon|mil|lucas?|barras?|palos?|k)\\b)?";
     private static final Pattern MONTO = Pattern.compile("(?<![\\p{L}\\d/.,])" + TERMINO + "(?![\\p{L}\\d/]|[.,]\\d)");
     private static final Pattern POSITIVO = Pattern.compile("[ \\t]*\\+[ \\t]*");
     private static final Pattern NEGATIVO = Pattern.compile("(?<![\\p{L}\\d])[-−][ \\t]*(?:cop[ \\t]*)?\\$?[ \\t]*[0-9]");
+    private static final Pattern ESCALAS_EN_CONFLICTO = Pattern.compile(
+        "\\bmil[ \\t]+(?:lucas?|barras?|palos?)\\b|\\b(?:lucas?|barras?|palos?)[ \\t]+mil\\b"
+            + "|(?<![\\p{L}\\d])(?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})[ \\t]+(?:lucas?|barras?|palos?)\\b");
+    private static final Pattern CIEN_MIL_LUCAS = Pattern.compile("(?<![\\p{L}\\d])(?:cien|100)[ \\t]+mil[ \\t]+lucas?\\b");
+    private static final Pattern PALO = Pattern.compile("\\bpalos?\\b");
+    private static final Pattern BARRA = Pattern.compile("\\bbarras?\\b");
+    private static final Pattern OBJETO_BARRA = Pattern.compile("\\bbarras?[ \\t]+(?:de|del)[ \\t]+[\\p{L}]");
+    private static final Pattern OBJETO_PALO = Pattern.compile("\\bpalos?[ \\t]+(?:de|del)[ \\t]+[\\p{L}]");
+    private static final Pattern MONEDA_EXTRANJERA = Pattern.compile(
+        "(?i)(?:\\b(?:usd|eur|gbp|mxn|ars|clp|pen|brl|cad|aud|chf|dolares?|euros?|libras?|soles)\\b|[€£¥])");
     private static final Pattern FECHA = Pattern.compile(
         "(?<![0-9])(?:([0-9]{4})-([0-9]{2})-([0-9]{2})|([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{2}|[0-9]{4}))?)(?![0-9])");
     private static final Pattern HORA = Pattern.compile("(?<![0-9])[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?![0-9])");
@@ -49,7 +59,7 @@ public final class AsistenteMonai {
     private static final Pattern ENTRADA = Pattern.compile(
         "\\b(?:me pagaron|me consignaron|recibi|recibiste|recibido|recibida|me entro|vendi|ingreso|abono recibido|me prestaron|me dieron un prestamo|me desembolsaron|me devolvieron|me adelantaron)\\b");
     private static final Pattern GASTO = Pattern.compile(
-        "\\b(?:gaste|pague|pagaste|compre|compraste|me cobraron|retire|retiraste|gasto)\\b");
+        "\\b(?:gaste|gasta|gasto|gastar|gastaste|gastaron|pague|pagaste|compre|compraste|me cobraron|retire|retiraste)\\b");
     private static final Pattern FALLIDO = Pattern.compile(
         "\\b(?:rechazad[oa]|no se pudo|no exitos[oa]|fallid[oa]|cancelad[oa]|revers[oa]|otp|clave dinamica"
             + "|clave temporal|codigo de verificacion|codigo de seguridad|codigo de autenticacion"
@@ -83,7 +93,15 @@ public final class AsistenteMonai {
 
     public static Interpretacion interpretar(String frase, LocalDate hoy) {
         if (frase == null || frase.trim().isEmpty() || frase.length() > 12000) return null;
-        String texto = NumeroHablado.convertir(Movimiento.normalizar(frase));
+        String normalizada = normalizarFrase(frase);
+        // Una divisa explícita distinta de COP requiere conversión elegida por el usuario.
+        if (MONEDA_EXTRANJERA.matcher(normalizada).find() || requiereAclaracionMonto(frase)) return null;
+        // «Palo» y «barra» son jerga monetaria solo en una frase con intención financiera clara.
+        boolean accionFinanciera = GASTO.matcher(normalizada).find() || ENTRADA.matcher(normalizada).find()
+            || TRASLADO.matcher(normalizada).find();
+        if ((PALO.matcher(normalizada).find() && (!accionFinanciera || OBJETO_PALO.matcher(normalizada).find()))
+                || (BARRA.matcher(normalizada).find() && (!accionFinanciera || OBJETO_BARRA.matcher(normalizada).find()))) return null;
+        String texto = NumeroHablado.convertir(normalizada);
         if (FALLIDO.matcher(texto).find()) return null;
 
         LocalDate fecha = fecha(texto, hoy);
@@ -117,6 +135,26 @@ public final class AsistenteMonai {
         // Evita trasladar líneas enteras de una factura al motivo del movimiento.
         if (motivo.length() > 180) motivo = motivo.substring(0, 180).trim();
         return new Interpretacion(importe.centavos, tipo, fecha, motivo, origen, destino);
+    }
+
+    /** Indica frases que mezclan escalas y no deben convertirse automáticamente. */
+    public static boolean requiereAclaracionMonto(String frase) {
+        return frase != null && ESCALAS_EN_CONFLICTO.matcher(normalizarFrase(frase)).find();
+    }
+
+    /** Alternativa explícita solicitada por el usuario para «cien mil lucas»; no se aplica sola. */
+    public static Interpretacion alternativaCienMilLucas(String frase, LocalDate hoy) {
+        if (frase == null) return null;
+        String normalizada = normalizarFrase(frase);
+        Matcher alternativa = CIEN_MIL_LUCAS.matcher(normalizada);
+        if (!alternativa.find()) return null;
+        String corregida = alternativa.replaceFirst("100000");
+        return interpretar(corregida, hoy);
+    }
+
+    private static String normalizarFrase(String frase) {
+        // Android y los teclados web suelen insertar NBSP/narrow NBSP al dictar o pegar importes.
+        return Movimiento.normalizar(frase.replaceAll("\\p{Zs}+", " "));
     }
 
     static final class Parte {
@@ -175,9 +213,15 @@ public final class AsistenteMonai {
     }
 
     private static String limpiarMotivo(String texto) {
-        return texto.replaceAll("\\b(?:hoy|ayer|antier|anteayer)\\b", " ")
+        String limpio = texto.replaceAll("\\b(?:hoy|ayer|antier|anteayer)\\b", " ")
             .replaceAll("(?m)^\\s*(?:total a pagar|total pagado|total|valor total|monto)\\s*[:=]?\\s*$", " ")
             .replaceAll("\\s+", " ").replaceAll("^[\\s:;,.$]+|[\\s:;,]+$", "").trim();
+        // Una entidad mencionada como medio/cuenta no es parte del concepto del gasto.
+        limpio = NormalizadorEntidades.quitarMencionFinal(limpio);
+        // Convierte expresiones conversacionales como «en un almuerzo» en el concepto «almuerzo».
+        return limpio.replaceFirst("(?iu)^(?:(?:en|de|por|para|pesos?|cop)\\s+)+", "")
+            .replaceFirst("(?iu)^(?:un|una|el|la|los|las)\\s+", "")
+            .replaceAll("\\s+", " ").trim();
     }
 
     private static LocalDate fecha(String texto, LocalDate hoy) {
@@ -234,7 +278,8 @@ public final class AsistenteMonai {
 
     private static Long convertir(String numero, String unidad) {
         long factor = 1;
-        if (unidad != null) factor = unidad.startsWith("millon") ? 1_000_000 : 1_000;
+        if (unidad != null) factor = unidad.startsWith("millon") || unidad.startsWith("palo")
+            ? 1_000_000 : 1_000;
         String decimal = numero;
         if (numero.matches("[0-9]{1,3}(\\.[0-9]{3})+(,[0-9]{1,2})?")) {
             decimal = numero.replace(".", "").replace(',', '.');

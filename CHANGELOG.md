@@ -1,22 +1,36 @@
 # Historial de Mi Dinero
 
-## Review 1.7.30 · compilación 49
+## Review 1.7.32 · compilación 52
+
+### Añadido
+- Icono opcional de inicio «Moneda Ciruela», dibujado con recursos vectoriales adaptativos ligeros.
+- Selector con vistas previas en la configuración inicial y en Ajustes; Clásico permanece como predeterminado y se puede restaurar en cualquier momento.
+
+### Modificado / Mejorado
+- Review conmuta el alias de inicio del icono tras confirmación, mantiene activa una entrada del launcher y conserva `Inicio` para accesos compartidos. La selección persiste entre reinicios y actualizaciones.
+- Se actualizan los metadatos de Review a 1.7.32 (código 52). Estable permanece en 1.7.10.
+
+### Eliminado / Reemplazado
+- Ninguna función ni recurso de icono existente fue reemplazado; el recurso Clásico continúa como predeterminado.
+
+## Review 1.7.30 · compilación 50
 
 ### Añadido
 - Asistente inicial para elegir conectividad y permisos con explicaciones locales.
-- Motor Vosk en español empaquetado en Review para dictado sin conexión; el modelo ocupa cerca de 38 MB comprimido.
+- Descarga voluntaria en la bienvenida y en Ajustes del modelo Vosk en español (~39 MB) para dictado sin conexión; se guarda en el área privada del teléfono.
 - Conversión local de cantidades habladas a números, información económica pública y respaldo manual cifrado.
 
 ### Modificado / Mejorado
 - Review queda identificada como 1.7.30; Estable conserva su versión y paquete.
+- El modelo ya no se incluye en la APK. La descarga HTTPS se verifica con SHA-256 y la app sigue funcionando sin él; el dictado offline queda disponible después de descargarlo una vez.
 - Las consultas públicas usan fuentes identificadas y mantienen el último valor local si falla la actualización.
 - Se documentó cómo compilar Review y proteger la clave de firma en Windows.
 
 ### Eliminado / Reemplazado
-- La prueba obsoleta de selección de idioma del motor anterior fue sustituida por una comprobación del idioma `es-CO` y del modelo incluido.
+- El modelo de voz no se conserva en los recursos empaquetables: Review descarga el ZIP desde su origen HTTPS verificado y lo guarda bajo demanda.
 
 ### Alcance y limitaciones
-- El dictado local requiere permiso de micrófono cuando se usa y extrae el modelo empaquetado al almacenamiento privado durante el primer uso.
+- Descargar el modelo requiere internet y una acción explícita. El dictado posterior procesa el audio localmente; si se omite o falla la descarga, el registro manual sigue disponible.
 - El catálogo bancario sigue siendo local; no se incorporó una fuente verificada de salario mínimo ni auxilio de transporte.
 - Los avisos de actualización verifican metadatos HTTPS; esta entrega no añade firma criptográfica propia para el manifiesto.
 - No se pudo comprobar el funcionamiento en un teléfono físico durante esta compilación.

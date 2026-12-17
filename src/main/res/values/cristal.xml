@@ -15,4 +15,10 @@
         <item name="android:colorAccent">#981C4A</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
+    <style name="TemaMarfil" parent="TemaCristal">
+        <item name="android:colorAccent">#286D63</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:statusBarColor">#F4F2ED</item>
+        <item name="android:navigationBarColor">#F4F2ED</item>
+    </style>
 </resources>

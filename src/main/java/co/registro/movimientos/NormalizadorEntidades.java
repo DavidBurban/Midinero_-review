@@ -70,6 +70,19 @@ final class NormalizadorEntidades {
         return m.appendTail(salida).toString();
     }
 
+    /** Quita solo una entidad reconocida al final de un motivo, junto con su preposición. */
+    static String quitarMencionFinal(String textoNormalizado) {
+        String texto = textoNormalizado == null ? "" : textoNormalizado.trim()
+            .replaceAll("[\\s.,;:!?]+$", "");
+        Matcher m = MENCIONES.matcher(texto);
+        int inicio = -1;
+        while (m.find()) if (m.end() == texto.length()) inicio = m.start();
+        if (inicio < 0) return texto;
+        String antes = texto.substring(0, inicio)
+            .replaceFirst("(?iu)\\s+(?:con|en|por|desde|a)\\s*$", "").trim();
+        return antes;
+    }
+
     enum Producto {
         BAJO_MONTO("deposito de bajo monto", "cuenta de bajo monto", "bajo monto"),
         ORDINARIO("deposito ordinario", "deposito de monto ordinario"),

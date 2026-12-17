@@ -12,6 +12,28 @@ public final class PruebaAsistenteMonai {
     private static int casos;
 
     public static void main(String[] args) {
+        movimientoConMotivo("Gasté quince mil pesos en un almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("gasta 15 mil pesos en un almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("Gasté quince mil pesos en almuerzo con Nequi", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("gaste 15000 en un almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("gasta $15.000 en almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("Gasté COP 15.000 pesos en un almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("Gasté 15k en un almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimiento("Cien lucas en mercado", 10_000_000, GASTO);
+        movimiento("100 lucas para el bus", 10_000_000, GASTO);
+        movimientoConMotivo("Gasté quince barras en almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("Gaste 15 barras en almuerzo", 1_500_000, GASTO, "almuerzo");
+        movimientoConMotivo("Pagué un palo por el computador", 100_000_000, GASTO, "computador");
+        movimiento("Pagué un palo y medio por el computador", 150_000_000, GASTO);
+        movimiento("Pague 1.5 palos por el computador", 150_000_000, GASTO);
+        rechazar("le pagué a Lucas");
+        rechazar("le pagué a lucas");
+        movimiento("le pagué a Lucas veinte mil", 2_000_000, GASTO);
+        movimiento("le pagué a lucas veinte mil", 2_000_000, GASTO);
+        movimiento("pasé veinte lucas de Bancolombia a Nequi", 2_000_000,
+            TRANSFERENCIA, HOY, "bancolombia", "nequi");
+        movimiento("pasé\u00a0veinte\u00a0lucas de Bancolombia a Nequi", 2_000_000,
+            TRANSFERENCIA, HOY, "bancolombia", "nequi");
         movimiento("Gasté $15.000 en almuerzo", 1_500_000, GASTO);
         movimiento("15000 de la ruta", 1_500_000, GASTO);
         movimiento("Pagué 15 mil del plan celular", 1_500_000, GASTO);
@@ -50,6 +72,25 @@ public final class PruebaAsistenteMonai {
         rechazar("Pagué cero pesos");
         rechazar("12k +");
         rechazar("Compré $0");
+        rechazar("cien mil lucas en mercado");
+        rechazar("100 mil lucas en mercado");
+        rechazar("Gasté 100.000 lucas en mercado");
+        rechazar("me dieron un palo");
+        rechazar("dos barras de chocolate");
+        rechazar("gasté dos barras de chocolate");
+        rechazar("gasté quince barras de chocolate");
+        rechazar("gasté un biyuyo en almuerzo");
+        rechazar("pagué un billete por el almuerzo");
+        rechazar("gasté una liga en mercado");
+        rechazar("gasté USD 15 en almuerzo");
+        rechazar("pagué 15 euros por el almuerzo");
+        igual(true, AsistenteMonai.requiereAclaracionMonto("Gasté cien mil lucas"), "alerta escalas juntas");
+        igual(true, AsistenteMonai.requiereAclaracionMonto("Gasté 100.000 lucas"), "alerta escala numérica junta");
+        AsistenteMonai.Interpretacion alternativa = AsistenteMonai.alternativaCienMilLucas(
+            "Gasté cien mil lucas en mercado", HOY);
+        igual(10_000_000L, alternativa.montoCent, "alternativa explícita 100.000 COP");
+        igual("mercado", alternativa.motivo, "motivo alternativa de monto");
+        casos++;
         consulta("¿Cuánto gasté hoy?", AsistenteMonai.Consulta.HOY);
         consulta("Cuánto gasté este mes", AsistenteMonai.Consulta.MES);
         consulta("¿Cuánto llevo en Mercado?", AsistenteMonai.Consulta.CATEGORIA);
@@ -88,6 +129,15 @@ public final class PruebaAsistenteMonai {
         igual(fecha, resultado.fecha, frase);
         igual(origen, resultado.origen, frase);
         igual(destino, resultado.destino, frase);
+        casos++;
+    }
+
+    private static void movimientoConMotivo(String frase, long cent, AsistenteMonai.Tipo tipo, String motivo) {
+        AsistenteMonai.Interpretacion resultado = AsistenteMonai.interpretar(frase, HOY);
+        if (resultado == null) throw new AssertionError("Sin vista previa para " + frase);
+        igual(cent, resultado.montoCent, frase + " · valor en centavos");
+        igual(tipo, resultado.tipo, frase + " · tipo");
+        igual(motivo, resultado.motivo, frase + " · concepto");
         casos++;
     }
 

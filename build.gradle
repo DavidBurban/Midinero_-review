@@ -7,7 +7,18 @@ android {
     // Ambas ediciones comparten motor e interfaz. El paquete y los recursos de distribución se aíslan por flavor.
     sourceSets {
         main {
-            assets.setSrcDirs(['database/migrations', 'src/review/assets'])
+            assets.setSrcDirs(['database/migrations'])
+        }
+        // La edición Estable conserva el conjunto de recursos que heredaba antes
+        // de aislar el paquete de voz opcional de Review.
+        estable {
+            assets.setSrcDirs(['src/review/assets'])
+        }
+        // El modelo de voz se distribuye en el código fuente y se instala bajo demanda.
+        // Review empaqueta únicamente OCR; el modelo no entra accidentalmente en el APK.
+        review {
+            assets.setSrcDirs(['src/review/assets'])
+            assets.include 'ocr/**'
         }
     }
     defaultConfig {
@@ -25,8 +36,8 @@ android {
         review {
             dimension 'distribucion'
             applicationIdSuffix '.prueba'
-            versionCode 49
-            versionName "1.7.30"
+            versionCode 52
+            versionName "1.7.32"
         }
     }
 }
