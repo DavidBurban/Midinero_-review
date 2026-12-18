@@ -50,5 +50,5 @@ class PruebaIconoReview(unittest.TestCase):
         self.assertIn('versionCode 52\n            versionName "1.7.32"', gradle)
         self.assertEqual((json_review["codigo"], json_review["version"]), (52, "1.7.32"))
         self.assertEqual(json_review["paquete"], "co.registro.movimientos.prueba")
-        self.assertIn("estable {\n            assets.setSrcDirs(['src/review/assets'])", gradle)
-        self.assertIn("review {\n            assets.setSrcDirs(['src/review/assets'])\n            assets.include 'ocr/**'", gradle)
+        self.assertIn("estable {\n            assets.setSrcDirs(['src/review/assets', 'src/review/modelos'])", gradle)
+        self.assertIn("review {\n            assets.setSrcDirs(['src/review/assets'])\n            assets.exclude 'voz/**'\n            assets.include 'ocr/**'", gradle)
