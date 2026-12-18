@@ -9,7 +9,9 @@ public final class PruebaDictadoLocal {
         if (!"es-CO".equals(DictadoLocal.IDIOMA)) throw new AssertionError("Idioma de dictado");
         if (ModeloVozLocal.SHA256.length() != 64) throw new AssertionError("El modelo debe fijar SHA-256");
         if (ModeloVozLocal.TAMANO_DESCARGA < 30_000_000L) throw new AssertionError("Tamaño esperado del modelo incorrecto");
-        if (Files.exists(Path.of("src/review/assets/voz"))) throw new AssertionError("El modelo no debe quedar empaquetable como asset");
+        String gradle = Files.readString(Path.of("build.gradle"));
+        String reglaReview = "review {\n            assets.setSrcDirs(['src/review/assets'])\n            assets.include 'ocr/**'";
+        if (!gradle.contains(reglaReview)) throw new AssertionError("Review debe empaquetar OCR sin incluir el modelo de voz");
         if (!ModeloVozLocal.URL_DESCARGA.startsWith("https://")) throw new AssertionError("La descarga debe usar HTTPS");
         System.out.println("Dictado es-CO: modelo HTTPS con SHA-256 fijado, descargable y fuera de la APK");
     }
