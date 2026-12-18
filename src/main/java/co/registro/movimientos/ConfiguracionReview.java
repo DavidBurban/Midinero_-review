@@ -255,7 +255,7 @@ final class ConfiguracionReview {
         }
         cuerpo.addView(temas);
         texto(cuerpo, "Icono de la aplicación", 18, estilo.tinta);
-        texto(cuerpo, "Elige el icono que aparecerá en el inicio de Android. Solo se aplicará al finalizar la configuración.");
+        texto("Elige el icono que aparecerá en el inicio de Android. Solo se aplicará al finalizar la configuración.");
         cuerpo.addView(SelectorIconoLanzador.crearVista(app, estilo, iconoLanzador,
             elegido -> iconoLanzador = elegido));
         casilla("Rotar automáticamente", rotacion, valor -> {
