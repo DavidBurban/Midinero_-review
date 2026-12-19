@@ -27,7 +27,7 @@ public final class RespaldoSemanal extends JobService {
 
     static boolean programar(Context contexto, boolean ahora) {
         JobScheduler gestor = contexto.getSystemService(JobScheduler.class);
-        if (contexto.getPackageName().endsWith(".prueba")) {
+        if (CanalApp.esReview(contexto)) {
             gestor.cancel(SEMANAL);
             gestor.cancel(AHORA);
             return false;
@@ -53,7 +53,7 @@ public final class RespaldoSemanal extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters parametros) {
-        if (getPackageName().endsWith(".prueba")) return false;
+        if (CanalApp.esReview(this)) return false;
         // Un servicio puede recibir los trabajos semanal e inmediato superpuestos.
         new Thread(() -> {
             try {

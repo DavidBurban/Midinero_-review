@@ -15,7 +15,7 @@ final class BaseLocal extends SQLiteOpenHelper {
         "005_v15_presupuestos_reglas.sql", "006_catalogo_monedas_gmf.sql",
         "007_cuentas_rapidas.sql", "008_gestion_cuentas.sql", "009_naturaleza_cuentas_gmf.sql",
         "010_entidades_perfil_gmf.sql", "011_alcancias.sql", "012_uvt_2027.sql", "013_titularidad_gmf.sql", "014_etiquetas.sql", "015_recurrencias.sql", "016_periodos_presupuesto.sql", "017_listas_movimientos.sql",
-        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql", "020_datos_publicos.sql"
+        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql", "020_datos_publicos.sql", "021_organizacion_movimientos.sql"
     };
     static final int VERSION = MIGRACIONES.length;
     static final int APPLICATION_ID = 0x4D4D3038;
@@ -31,7 +31,7 @@ final class BaseLocal extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        if (contexto.getPackageName().endsWith(".prueba")) {
+        if (CanalApp.esReview(contexto)) {
             // Las cuentas de ejemplo de la migración 004 se descartan solo al crear una base nueva.
             aplicar(contexto, db, 0, 4);
             db.delete("cuentas", null, null);
@@ -54,6 +54,7 @@ final class BaseLocal extends SQLiteOpenHelper {
         }
         for (int i = anterior; i < nueva; i++) {
             if ("013_titularidad_gmf.sql".equals(MIGRACIONES[i])) agregarNombreTitular(db);
+            if ("021_organizacion_movimientos.sql".equals(MIGRACIONES[i])) agregarContextoPersonal(db);
             ejecutar(contexto, db, MIGRACIONES[i]);
         }
     }
@@ -63,6 +64,14 @@ final class BaseLocal extends SQLiteOpenHelper {
             while (columnas.moveToNext()) if ("nombre_titular".equals(columnas.getString(1))) return;
         }
         db.execSQL("ALTER TABLE cuentas ADD COLUMN nombre_titular TEXT NOT NULL DEFAULT ''");
+    }
+
+    private static void agregarContextoPersonal(SQLiteDatabase db) {
+        try (Cursor columnas = db.rawQuery("PRAGMA table_info(movimientos)", null)) {
+            while (columnas.moveToNext()) if ("contexto_personal".equals(columnas.getString(1))) return;
+        }
+        db.execSQL("ALTER TABLE movimientos ADD COLUMN contexto_personal TEXT NOT NULL DEFAULT '' "
+            + "CHECK (contexto_personal IN ('','trabajo','personal'))");
     }
 
     private static void ejecutar(Context contexto, SQLiteDatabase db, String archivo) {

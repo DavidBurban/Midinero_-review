@@ -88,7 +88,7 @@ public final class WidgetsFinanzas {
 
     static void actualizar(Context contexto) {
         Context app = contexto.getApplicationContext();
-        if (!app.getPackageName().endsWith(".prueba") || !PROGRAMADA.compareAndSet(false, true)) return;
+        if (!CanalApp.esReview(app) || !PROGRAMADA.compareAndSet(false, true)) return;
         HILO.execute(() -> {
             PROGRAMADA.set(false);
             AppWidgetManager gestor = AppWidgetManager.getInstance(app);

@@ -1,6 +1,7 @@
 plugins {
     id 'com.android.application' version '8.7.3'
 }
+def pruebasIndependientes = providers.gradleProperty('pruebasIndependientes').orNull == 'true'
 android {
     namespace 'co.registro.movimientos'
     compileSdk 35
@@ -36,9 +37,14 @@ android {
         }
         review {
             dimension 'distribucion'
-            applicationIdSuffix '.prueba'
-            versionCode 52
-            versionName "1.7.32"
+            applicationIdSuffix = pruebasIndependientes ? '.prueba.independiente' : '.prueba'
+            versionCode = pruebasIndependientes ? 55 : 54
+            versionName = pruebasIndependientes ? "1.7.34.5" : "1.7.34"
+            if (pruebasIndependientes) {
+                manifestPlaceholders = [nombreReview: 'Mi Dinero Review']
+            } else {
+                manifestPlaceholders = [nombreReview: '@string/nombre_app']
+            }
         }
     }
 }

@@ -23,7 +23,7 @@ public final class Avisos extends NotificationListenerService {
     }
 
     @Override public void onNotificationPosted(StatusBarNotification aviso) {
-        boolean review = getPackageName().endsWith(".prueba");
+        boolean review = CanalApp.esReview(this);
         if (review && !ConsentimientoAvisos.puedeLeer(this)) return;
         if ((aviso.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String paquete = aviso.getPackageName();

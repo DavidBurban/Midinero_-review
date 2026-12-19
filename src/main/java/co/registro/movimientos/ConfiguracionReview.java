@@ -296,7 +296,7 @@ final class ConfiguracionReview {
     }
 
     private void guardar() {
-        if (app.getPackageName().endsWith(".prueba") && !IconoLanzador.aplicar(app, iconoLanzador)) {
+        if (CanalApp.esReview(app) && !IconoLanzador.aplicar(app, iconoLanzador)) {
             android.widget.Toast.makeText(app, "No se pudo cambiar el icono; se conservó la opción segura.",
                 android.widget.Toast.LENGTH_LONG).show();
             return;

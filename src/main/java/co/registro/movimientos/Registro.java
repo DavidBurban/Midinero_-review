@@ -395,7 +395,7 @@ final class Registro {
     }
 
     static synchronized ArrayList<Presupuesto> presupuestos(Context contexto, PeriodoPresupuesto periodo, LocalDate fecha) {
-        if (!contexto.getPackageName().endsWith(".prueba")) {
+        if (!CanalApp.esReview(contexto)) {
             return presupuestosMensuales(contexto, YearMonth.from(fecha));
         }
         ArrayList<Presupuesto> periodicos = PresupuestosPeriodicos.leer(db(contexto), periodo, periodo.inicio(fecha));
@@ -551,6 +551,19 @@ final class Registro {
                 || duplicados(contexto, unir).stream().anyMatch(d -> mantener.equals(d.optString("id")));
             if (!candidato) throw new IllegalStateException("La sugerencia ya no está disponible.");
             ContentValues registro = new ContentValues();
+            try (Cursor anotaciones = db.rawQuery("SELECT 1 FROM apartados_ingreso WHERE movimiento_id IN (?,?)",
+                    new String[]{mantener, unir})) {
+                if (anotaciones.moveToFirst())
+                    throw new IllegalArgumentException("Libera primero los apartados virtuales antes de unir los registros.");
+            }
+            db.execSQL("UPDATE movimientos SET contexto_personal=(SELECT contexto_personal FROM movimientos WHERE id=?) "
+                + "WHERE id=? AND contexto_personal=''", new String[]{unir, mantener});
+            try (Cursor marcas = db.rawQuery("SELECT 1 FROM movimientos a,movimientos b WHERE a.id=? AND b.id=? "
+                    + "AND a.contexto_personal<>'' AND b.contexto_personal<>'' AND a.contexto_personal<>b.contexto_personal",
+                    new String[]{mantener, unir})) {
+                if (marcas.moveToFirst())
+                    throw new IllegalArgumentException("Revisa las etiquetas Trabajo y Personal antes de unir los registros.");
+            }
             registro.put("eliminado_ms", System.currentTimeMillis());
             registro.put("fusionado_en_id", mantener);
             if (db.update("movimientos", registro, "id=? AND eliminado_ms IS NULL", new String[]{unir}) != 1) {
@@ -659,6 +672,75 @@ final class Registro {
             new String[]{cuenta, cuenta, mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString()});
     }
 
+    static synchronized JSONArray recientesParaCuadrar(Context contexto, String cuenta, String moneda, LocalDate hoy) {
+        return consultar(contexto, " AND (m.cuenta_origen_id=? OR m.cuenta_destino_id=?) "
+            + "AND m.estado='completo' AND m.fecha<=? AND COALESCE(mm.moneda,'COP')=?",
+            new String[]{cuenta, cuenta, hoy.toString(), moneda}, 5);
+    }
+
+    static synchronized void guardarContextoPersonal(Context contexto, String id, String categoria) {
+        if (!"".equals(categoria) && !"trabajo".equals(categoria) && !"personal".equals(categoria))
+            throw new IllegalArgumentException("Elige Trabajo, Personal o Sin etiqueta.");
+        SQLiteDatabase b = db(contexto);
+        ContentValues datos = new ContentValues();
+        datos.put("contexto_personal", categoria);
+        if (b.update("movimientos", datos, "id=? AND eliminado_ms IS NULL AND NOT EXISTS "
+                + "(SELECT 1 FROM meses_cerrados WHERE mes=substr(movimientos.fecha,1,7))",
+                new String[]{id}) != 1)
+            throw new IllegalArgumentException("El movimiento no está disponible o su mes está cerrado.");
+    }
+
+    static final class ApartadoIngreso {
+        final String nombre;
+        final long monto;
+        ApartadoIngreso(String nombre, long monto) { this.nombre = nombre; this.monto = monto; }
+    }
+
+    static synchronized ApartadoIngreso apartadoIngreso(Context contexto, String id) {
+        try (Cursor c = db(contexto).rawQuery("SELECT a.nombre,a.monto_cent FROM apartados_ingreso a "
+                + "JOIN movimientos m ON m.id=a.movimiento_id WHERE m.id=? AND m.eliminado_ms IS NULL",
+                new String[]{id})) {
+            return c.moveToFirst() ? new ApartadoIngreso(c.getString(0), c.getLong(1)) : null;
+        }
+    }
+
+    static synchronized void guardarApartadoIngreso(Context contexto, String id, String cuenta,
+                                                      String nombre, long monto) {
+        nombre = nombre.trim();
+        if (nombre.isEmpty() || nombre.length() > 60 || monto <= 0)
+            throw new IllegalArgumentException("Escribe un nombre de hasta 60 caracteres y un monto positivo.");
+        SQLiteDatabase b = db(contexto);
+        b.beginTransaction();
+        try {
+            try (Cursor c = b.rawQuery("SELECT m.monto_cent FROM movimientos m WHERE m.id=? AND m.tipo='ingreso' "
+                    + "AND m.estado='completo' AND m.eliminado_ms IS NULL AND m.transferencia_id IS NULL "
+                    + "AND COALESCE(m.canal_legacy,'')<>'Conciliación' AND m.cuenta_destino_id=?",
+                    new String[]{id, cuenta})) {
+                if (!c.moveToFirst() || monto > c.getLong(0))
+                    throw new IllegalArgumentException("El apartado no puede superar el ingreso confirmado.");
+            }
+            ContentValues datos = new ContentValues();
+            datos.put("movimiento_id", id);
+            datos.put("cuenta_id", cuenta);
+            datos.put("nombre", nombre);
+            datos.put("monto_cent", monto);
+            b.insertWithOnConflict("apartados_ingreso", null, datos, SQLiteDatabase.CONFLICT_REPLACE);
+            b.setTransactionSuccessful();
+        } finally {
+            b.endTransaction();
+        }
+    }
+
+    static synchronized Cursor apartadosDeCuenta(Context contexto, String id) {
+        return db(contexto).rawQuery("SELECT a.movimiento_id,a.nombre,a.monto_cent FROM apartados_ingreso a "
+            + "JOIN movimientos m ON m.id=a.movimiento_id WHERE a.cuenta_id=? AND m.eliminado_ms IS NULL "
+            + "ORDER BY m.fecha DESC,m.registrado_ms DESC,m.id", new String[]{id});
+    }
+
+    static synchronized void liberarApartadoIngreso(Context contexto, String id) {
+        db(contexto).delete("apartados_ingreso", "movimiento_id=?", new String[]{id});
+    }
+
     static synchronized boolean mesCerrado(Context contexto, YearMonth mes) {
         return existe(db(contexto), "meses_cerrados", "mes", mes.toString());
     }
@@ -753,7 +835,10 @@ final class Registro {
     }
 
     private static JSONArray consultar(Context contexto, String filtro, String[] argumentos) {
-        JSONArray registros = new JSONArray();
+        return consultar(contexto, filtro, argumentos, 0);
+    }
+
+    private static JSONArray consultar(Context contexto, String filtro, String[] argumentos, int limite) {
         String sql = "SELECT m.id,m.tipo,m.fecha,m.registrado_ms,m.monto_cent,m.motivo,m.estado,"
             + "m.banco_legacy,m.emisor_legacy,m.banco_origen_legacy,m.medio_legacy,m.canal_legacy,"
             + "bo.nombre,bd.nombre,bo.nombre || ' · ' || tor.nombre || CASE WHEN co.nombre='Principal' THEN '' ELSE ' · ' || co.nombre END,"
@@ -765,7 +850,7 @@ final class Registro {
             + "CASE WHEN m.tipo='transferencia' AND bo.id<>'efectivo' AND bd.id='efectivo' THEN 1 ELSE 0 END,d.comercio,"
             + "(SELECT group_concat(nombre,', ') FROM (SELECT e.nombre FROM etiquetas e "
             + "JOIN etiquetas_movimiento em ON em.etiqueta_id=e.id WHERE em.movimiento_id=m.id ORDER BY e.clave)),"
-            + "EXISTS(SELECT 1 FROM ocurrencias_recurrentes r WHERE r.movimiento_id=m.id) "
+            + "EXISTS(SELECT 1 FROM ocurrencias_recurrentes r WHERE r.movimiento_id=m.id),m.contexto_personal "
             + "FROM movimientos m LEFT JOIN cuentas co ON co.id=m.cuenta_origen_id "
             + "LEFT JOIN tipos_cuenta tor ON tor.id=co.tipo_id LEFT JOIN bancos bo ON bo.id=tor.banco_id "
             + "LEFT JOIN cuentas cd ON cd.id=m.cuenta_destino_id "
@@ -776,6 +861,11 @@ final class Registro {
             + "LEFT JOIN datos_operacion d ON d.movimiento_id=m.id "
             + "WHERE m.eliminado_ms IS NULL "
             + filtro + " ORDER BY m.fecha DESC,m.registrado_ms DESC,m.id";
+        return consultarOrdenado(contexto, limite > 0 ? sql + " LIMIT " + limite : sql, argumentos);
+    }
+
+    private static JSONArray consultarOrdenado(Context contexto, String sql, String[] argumentos) {
+        JSONArray registros = new JSONArray();
         try (Cursor c = db(contexto).rawQuery(sql, argumentos)) {
             while (c.moveToNext()) {
                 String tipo = c.getString(1);
@@ -803,7 +893,8 @@ final class Registro {
                     .put("referencia", cadena(c, 28))
                     .put("saldoConciliado", c.isNull(29) ? JSONObject.NULL : c.getLong(29))
                     .put("retiro", c.getInt(30) == 1).put("comercio", cadena(c, 31))
-                    .put("etiquetas", cadena(c, 32)).put("recurrente", c.getInt(33) != 0));
+                    .put("etiquetas", cadena(c, 32)).put("recurrente", c.getInt(33) != 0)
+                    .put("contextoPersonal", c.getString(34)));
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);

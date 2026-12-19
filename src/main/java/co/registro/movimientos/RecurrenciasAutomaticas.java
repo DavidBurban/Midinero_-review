@@ -24,7 +24,7 @@ public final class RecurrenciasAutomaticas extends JobService {
 
     static void revisar(Context contexto) {
         Context app = contexto.getApplicationContext();
-        if (!app.getPackageName().endsWith(".prueba") || !EN_COLA.compareAndSet(false, true)) return;
+        if (!CanalApp.esReview(app) || !EN_COLA.compareAndSet(false, true)) return;
         HILO.execute(() -> {
             EN_COLA.set(false);
             evaluar(app);

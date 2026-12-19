@@ -27,7 +27,7 @@ final class DictadoLocal {
     private Runnable limite;
 
     static boolean disponible(Context contexto) {
-        return contexto.getPackageName().endsWith(".prueba");
+        return CanalApp.esReview(contexto);
     }
 
     boolean activo() {

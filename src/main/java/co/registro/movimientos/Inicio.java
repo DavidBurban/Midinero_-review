@@ -61,6 +61,9 @@ public final class Inicio extends Activity {
     private static final int REQ_RESTAURAR_SQLITE = 102;
     private static final int REQ_EXPORTAR_CIFRADO = 112;
     private static final int REQ_RESTAURAR_CIFRADO = 113;
+    private static final int REQ_COPIA_ANTES_RESTAURAR = 119;
+    private Respaldo.Vista respaldoPendiente;
+    private Uri origenRespaldoPendiente;
     private static final int REQ_EXPORTAR_CSV = 103;
     private static final int REQ_CARPETA_RESPALDO = 104;
     private static final int REQ_EXPORTAR_CSV_CUENTA = 105;
@@ -118,6 +121,8 @@ public final class Inicio extends Activity {
     private String filtroBanco = "";
     private String monedaSeleccionada = CatalogoLocal.COP;
     private int filtroTipo;
+    private int filtroContexto;
+    private static final java.util.List<String> CONTEXTOS = Arrays.asList("Todas las etiquetas", "Trabajo", "Personal", "Sin etiqueta");
     private YearMonth mesSeleccionado = YearMonth.now(Registro.BOGOTA);
     private PeriodoPresupuesto periodoPresupuesto = PeriodoPresupuesto.MENSUAL;
     private LocalDate fechaPresupuesto;
@@ -165,6 +170,7 @@ public final class Inicio extends Activity {
             mesCsv = estado.getString("mesCsv", "");
             monedaSeleccionada = estado.getString("moneda", CatalogoLocal.COP);
             filtroTipo = estado.getInt("filtroTipo");
+            filtroContexto = Math.max(0, Math.min(3, estado.getInt("filtroContexto", 0)));
             String mesGuardado = estado.getString("mesSeleccionado");
             if (mesGuardado != null) mesSeleccionado = YearMonth.parse(mesGuardado);
         }
@@ -271,6 +277,7 @@ public final class Inicio extends Activity {
     }
 
     @Override protected void onDestroy() {
+        cerrarRespaldoPendiente();
         dictado.cancelar();
         if (autenticar != null) autenticar.cancel();
         temporizadorActividad.removeCallbacks(busquedaDiferida);
@@ -626,6 +633,7 @@ public final class Inicio extends Activity {
         estado.putString("mesCsv", mesCsv);
         estado.putString("moneda", monedaSeleccionada);
         estado.putInt("filtroTipo", filtroTipo);
+        estado.putInt("filtroContexto", filtroContexto);
         estado.putString("mesSeleccionado", mesSeleccionado.toString());
         estado.putString("pagina", paginaActual.name());
         estado.putString("borradorAsistente", borradorAsistente);
@@ -653,8 +661,10 @@ public final class Inicio extends Activity {
             if (esReview() && !Actualizaciones.decidida(this) && Registro.etapaInicio(this).isEmpty()) continuarInicio();
             return;
         }
-        if (resultCode != RESULT_OK || data == null) return;
-        if (data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            if (requestCode == REQ_COPIA_ANTES_RESTAURAR) cerrarRespaldoPendiente();
+            return;
+        }
         if (requestCode == REQ_COMPROBANTE_ASISTENTE) {
             opcionesComprobante(data.getData(), null, "");
             return;
@@ -716,10 +726,29 @@ public final class Inicio extends Activity {
                 avisoModal("No se pudo exportar CSV", error.getMessage());
             }
         } else if (requestCode == REQ_RESTAURAR_SQLITE) {
-            previsualizarRespaldo(uri, null);
+            if (esCsvSeleccionado(uri))
+                avisoModal("Este archivo es CSV", "Selecciona el respaldo .sqlite, no una hoja de movimientos.");
+            else previsualizarRespaldo(uri, null);
+        } else if (requestCode == REQ_COPIA_ANTES_RESTAURAR) {
+            if (respaldoPendiente == null) {
+                avisoModal("Vuelve a abrir la copia", "La vista previa se cerró. Tus datos siguen igual.");
+            } else if (uri.equals(origenRespaldoPendiente)) {
+                cerrarRespaldoPendiente();
+                avisoModal("Elige otro archivo", "La copia de retorno no puede ser el mismo archivo que vas a abrir.");
+            } else claveRespaldo(uri, true, true);
         } else if (requestCode == REQ_EXPORTAR_CIFRADO || requestCode == REQ_RESTAURAR_CIFRADO) {
-            claveRespaldo(uri, requestCode == REQ_EXPORTAR_CIFRADO);
+            claveRespaldo(uri, requestCode == REQ_EXPORTAR_CIFRADO, false);
         }
+    }
+
+    private boolean esCsvSeleccionado(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0))
+                return c.getString(0).toLowerCase(java.util.Locale.ROOT).endsWith(".csv");
+        } catch (RuntimeException error) { /* Siempre se verifica también el contenido. */ }
+        String ruta = uri.getLastPathSegment();
+        return ruta != null && ruta.toLowerCase(java.util.Locale.ROOT).endsWith(".csv");
     }
 
     private void previsualizarRespaldo(Uri uri, char[] clave) {
@@ -728,7 +757,7 @@ public final class Inicio extends Activity {
                 Respaldo.Vista vista = Respaldo.previsualizar(getApplicationContext(), uri, clave);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) vista.close();
-                    else confirmarRespaldo(vista);
+                    else confirmarRespaldo(vista, uri);
                 });
             } catch (IOException | RuntimeException error) {
                 runOnUiThread(() -> {
@@ -740,36 +769,73 @@ public final class Inicio extends Activity {
         }, "MiDinero-inspeccionar-respaldo").start();
     }
 
-    private void confirmarRespaldo(Respaldo.Vista vista) {
+    private void cerrarRespaldoPendiente() {
+        if (respaldoPendiente != null) respaldoPendiente.close();
+        respaldoPendiente = null;
+        origenRespaldoPendiente = null;
+    }
+
+    private void confirmarRespaldo(Respaldo.Vista vista, Uri uri) {
+        boolean pruebas = CanalApp.esPruebas(this);
         LinearLayout ficha = campos();
         texto(ficha, vista.movimientos + " movimientos activos · " + vista.cuentas + " cuentas",
             17, cristal.tinta, true);
+        texto(ficha, vista.confirmados + " confirmados · " + vista.pendientes + " pendientes",
+            16, cristal.tinta, true);
         texto(ficha, vista.desde == null ? "Sin movimientos" : "Fechas · " + vista.desde + " a " + vista.hasta,
             15, cristal.gris, false);
-        texto(ficha, "Esquema " + vista.version + " · Identificador, integridad y relaciones verificados",
-            14, cristal.verde, true);
-        texto(ficha, "Restaurar reemplaza los datos actuales de esta instalación.", 15, cristal.rojo, true);
+        texto(ficha, "Conserva las cuentas, titularidades y estados de la copia. "
+            + "Los permisos y la configuración del teléfono se revisan aparte.",
+            14, cristal.gris, false);
+        texto(ficha, "Esto reemplaza todos los datos de " + (pruebas ? "Mi Dinero Pruebas" : "esta instalación")
+            + ". No mezcla movimientos ni afecta otra aplicación instalada.", 15, cristal.rojo, true);
+        if (pruebas) texto(ficha, "Primero se guardará y verificará una copia cifrada de tus datos actuales.",
+            15, cristal.gris, false);
         boolean[] aceptado = {false};
-        AlertDialog dialogo = new DialogoPrivado().setTitle("Vista previa del respaldo").setView(envolver(ficha))
-            .setNegativeButton("Cancelar", null).setPositiveButton("Restaurar", (d, w) -> {
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Vista previa del respaldo completo").setView(envolver(ficha))
+            .setNegativeButton("Cancelar", null).setPositiveButton(pruebas ? "Guardar copia y reemplazar" : "Reemplazar datos", (d, w) -> {
                 aceptado[0] = true;
-                new Thread(() -> {
-                    try (Respaldo.Vista copia = vista) {
-                        Respaldo.restaurarSqlite(getApplicationContext(), copia);
-                        runOnUiThread(() -> {
-                            if (!isFinishing() && !isDestroyed()) {
-                                avisoModal("Respaldo restaurado", "Ya puedes consultar los datos de la copia.");
-                            }
-                        });
-                    } catch (IOException | RuntimeException error) {
-                        runOnUiThread(() -> {
-                            if (!isFinishing() && !isDestroyed()) avisoModal("No se pudo restaurar", error.getMessage());
-                        });
-                    }
-                }, "MiDinero-restaurar").start();
+                if (!pruebas) {
+                    aplicarRespaldo(vista, null, null);
+                    return;
+                }
+                cerrarRespaldoPendiente();
+                respaldoPendiente = vista;
+                origenRespaldoPendiente = uri;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE, "MiDinero-Pruebas-antes-de-restaurar-"
+                            + LocalDate.now(Registro.BOGOTA) + ".mdc"), REQ_COPIA_ANTES_RESTAURAR);
+                } catch (android.content.ActivityNotFoundException error) {
+                    cerrarRespaldoPendiente();
+                    avisoModal("No se pudo abrir el selector", "Tus datos siguen igual.");
+                }
             }).create();
         dialogo.setOnDismissListener(d -> { if (!aceptado[0]) vista.close(); });
         dialogo.show();
+    }
+
+    private void aplicarRespaldo(Respaldo.Vista vista, Uri vuelta, char[] clave) {
+        new Thread(() -> {
+            try (Respaldo.Vista copia = vista) {
+                Respaldo.restaurarSqlite(getApplicationContext(), copia, vuelta, clave);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        mostrar();
+                        avisoModal("Respaldo completo restaurado", "Se conservaron los estados y las cuentas de la copia."
+                            + (vuelta == null ? "" : " Guarda el archivo anterior por si necesitas volver."));
+                    }
+                });
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed())
+                        avisoModal("No se pudo restaurar", error.getMessage());
+                });
+            } finally {
+                if (clave != null) Arrays.fill(clave, '\0');
+            }
+        }, "MiDinero-restaurar").start();
     }
 
     private void verPresupuestos() {
@@ -1173,6 +1239,8 @@ public final class Inicio extends Activity {
                     try {
                         Registro.fusionar(this, mantener.optString("id"), unir.optString("id"));
                         detalleMovimiento(Registro.detalle(this, mantener.optString("id")));
+                    } catch (IllegalArgumentException error) {
+                        avisoModal("No se pudo fusionar", error.getMessage());
                     } catch (IllegalStateException | android.database.sqlite.SQLiteException error) {
                         avisoModal("No se pudo fusionar", "Abre de nuevo el aviso para ver si la sugerencia sigue disponible.");
                     }
@@ -1287,6 +1355,17 @@ public final class Inicio extends Activity {
                 } else cambiarPeriodoActividad(i);
             }).setNegativeButton("Cerrar", null).show());
         controles.addView(botonPeriodoActividad, new LinearLayout.LayoutParams(-1, -2));
+        if (esReview()) {
+            Button filtro = accion(CONTEXTOS.get(filtroContexto) + " ▾", false, () -> {});
+            filtro.setOnClickListener(v -> new DialogoPrivado().setTitle("Filtrar por Trabajo o Personal")
+                .setSingleChoiceItems(CONTEXTOS.toArray(new String[0]), filtroContexto, (d, i) -> {
+                    filtroContexto = i;
+                    filtro.setText(CONTEXTOS.get(i) + " ▾");
+                    d.dismiss();
+                    representarActividad();
+                }).setNegativeButton("Cerrar", null).show());
+            controles.addView(filtro, new LinearLayout.LayoutParams(-1, -2));
+        }
         resultadosActividad = campos();
         contenido.addView(resultadosActividad, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -1313,6 +1392,7 @@ public final class Inicio extends Activity {
             if ((filtroTipo == 1 && !item.optBoolean("ingreso"))
                     || (filtroTipo == 2 && !"gasto".equals(item.optString("tipo")))
                     || (filtroTipo == 3 && !pendiente)) continue;
+            if (esReview() && !OrganizacionMovimiento.coincide(item.optString("contextoPersonal"), filtroContexto)) continue;
             if (!consulta.isEmpty() && !buscarMovimiento(item, consulta)) continue;
             visibles.add(item);
         }
@@ -1424,7 +1504,7 @@ public final class Inicio extends Activity {
     }
 
     private boolean esReview() {
-        return getPackageName().endsWith(".prueba");
+        return CanalApp.esReview(this);
     }
 
     private void colocarDestino(LinearLayout fila, String nombre, IconoPortada.Tipo icono,
@@ -2614,7 +2694,7 @@ public final class Inicio extends Activity {
         enlaceAjustes(enlaces, "Presupuestos", null, this::verPresupuestos);
         enlaceAjustes(enlaces, "Compromisos", null, this::mostrarCompromisos);
         enlaceAjustes(enlaces, "Alcancías", null, this::mostrarAlcancias);
-        if (getPackageName().endsWith(".prueba")) {
+        if (CanalApp.esReview(this)) {
             enlaceAjustes(enlaces, "Listas de movimientos", null, this::mostrarColecciones);
             enlaceAjustes(enlaces, "Etiquetas", null, this::mostrarEtiquetas);
             enlaceAjustes(enlaces, "Recurrencias", null, this::mostrarRecurrencias);
@@ -3183,6 +3263,8 @@ public final class Inicio extends Activity {
         boolean pendiente = !"completo".equals(item.optString("estado"));
         String subtitulo = "Por identificar".equals(cuenta) ? tipo : cuenta;
         if (pendiente) subtitulo += " · " + estado;
+        String contexto = OrganizacionMovimiento.titulo(item.optString("contextoPersonal"));
+        if (esReview() && !contexto.isEmpty()) subtitulo += " · " + contexto;
         boolean discreto = privacidad().getBoolean("ocultar_montos", false);
         String valor = (discreto || traslado ? "" : ingreso ? "+" : "−")
             + dinero(new BigDecimal(item.optString("monto")), item.optString("moneda", CatalogoLocal.COP));
@@ -3317,7 +3399,7 @@ public final class Inicio extends Activity {
         if (datos.getChildCount() == 0) ficha.removeView(datos);
 
         boolean cerrado = Registro.mesCerrado(this, YearMonth.from(LocalDate.parse(item.optString("fechaCivil"))));
-        if (getPackageName().endsWith(".prueba")) {
+        if (CanalApp.esReview(this)) {
             String etiquetas = item.optString("etiquetas");
             LinearLayout tarjeta = tarjetaPagina(ficha, 14);
             texto(tarjeta, "Etiquetas", 16, cristal.tinta, true);
@@ -3328,6 +3410,28 @@ public final class Inicio extends Activity {
             if (!cerrado) accionPagina(tarjeta, etiquetas.isEmpty() ? "Añadir etiquetas" : "Editar etiquetas",
                 false, () -> editarEtiquetasMovimiento(item));
             else if (etiquetas.isEmpty()) texto(tarjeta, "Sin etiquetas", 14, cristal.gris, false);
+        }
+        if (esReview()) {
+            LinearLayout organizacion = tarjetaPagina(ficha, 14);
+            String marca = OrganizacionMovimiento.titulo(item.optString("contextoPersonal"));
+            texto(organizacion, "Trabajo o Personal", 16, cristal.tinta, true);
+            texto(organizacion, marca.isEmpty() ? "Sin etiqueta" : marca, 14, cristal.gris, false);
+            if (!cerrado) accionPagina(organizacion, "Cambiar etiqueta", false, () -> editarContexto(item));
+            if (permiteApartado(item)) {
+                Registro.ApartadoIngreso apartado = Registro.apartadoIngreso(this, item.optString("id"));
+                texto(organizacion, apartado == null ? "Apartado virtual opcional, sin mover el saldo."
+                    : apartado.nombre + " · " + saldoVisible(apartado.monto, item.optString("moneda", CatalogoLocal.COP)),
+                    14, cristal.gris, false);
+                accionPagina(organizacion, apartado == null ? "Apartar de este ingreso" : "Editar apartado virtual",
+                    false, () -> editarApartado(item, apartado));
+                if (apartado != null) accionPagina(organizacion, "Liberar apartado", false, () ->
+                    new DialogoPrivado().setTitle("Liberar apartado virtual")
+                        .setMessage("Quita esta anotación. El ingreso y el saldo no cambian.")
+                        .setNegativeButton("Cancelar", null).setPositiveButton("Liberar", (d, w) -> {
+                            Registro.liberarApartadoIngreso(this, item.optString("id"));
+                            actualizarDetalleOrganizacion(item.optString("id"));
+                        }).show());
+            }
         }
         if (esReview()) {
             java.util.Set<String> ids = Registro.coleccionesMovimiento(this, item.optString("id"));
@@ -3355,7 +3459,7 @@ public final class Inicio extends Activity {
         if (!"transferencia".equals(item.optString("tipo")) && item.optString("transferenciaId").isEmpty()
                 && item.isNull("saldoConciliado")) {
             accionPagina(ficha, "Duplicar para hoy", false, () -> duplicarParaHoy(item));
-            if (getPackageName().endsWith(".prueba") && !item.optBoolean("recurrente"))
+            if (CanalApp.esReview(this) && !item.optBoolean("recurrente"))
                 accionPagina(ficha, "Programar repetición", false, () -> editarRecurrencia(null, item));
         }
         String id = item.optString("id");
@@ -3363,6 +3467,63 @@ public final class Inicio extends Activity {
             accionPagina(ficha, "Posibles duplicados", false, () -> compararDuplicados(item));
         }
         mostrarPagina(Pagina.MOVIMIENTO, id, "Detalle del movimiento", ficha);
+    }
+
+    private void actualizarDetalleOrganizacion(String id) {
+        JSONObject vigente = Registro.detalle(this, id);
+        if (vigente != null) detalleMovimiento(vigente);
+        else mostrar();
+    }
+
+    private void editarContexto(JSONObject item) {
+        String id = item.optString("id");
+        String[] opciones = {"Sin etiqueta", "Trabajo", "Personal"};
+        new DialogoPrivado().setTitle("Etiqueta del movimiento").setItems(opciones, (d, i) -> {
+            try {
+                Registro.guardarContextoPersonal(this, id, OrganizacionMovimiento.etiqueta(i));
+                actualizarDetalleOrganizacion(id);
+            } catch (IllegalArgumentException error) {
+                avisoModal("No se cambió la etiqueta", error.getMessage());
+            }
+        }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private boolean permiteApartado(JSONObject item) {
+        return "ingreso".equals(item.optString("tipo")) && "completo".equals(item.optString("estado"))
+            && item.optString("transferenciaId").isEmpty() && item.isNull("saldoConciliado")
+            && !"Conciliación".equals(item.optString("origen")) && !item.optString("cuentaDestinoId").isEmpty();
+    }
+
+    private void editarApartado(JSONObject item, Registro.ApartadoIngreso previo) {
+        String id = item.optString("id"), cuenta = item.optString("cuentaDestinoId");
+        String moneda = item.optString("moneda", CatalogoLocal.COP);
+        LinearLayout ficha = campos();
+        texto(ficha, "Solo una anotación del ingreso en " + cuentaVisible(item, false)
+            + ". No es un gasto ni una transferencia.", 15, cristal.gris, false);
+        EditText nombre = campo(ficha, "Nombre del apartado", previo == null ? "" : previo.nombre, false);
+        nombre.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        EditText cantidad = campo(ficha, "Monto en " + moneda, previo == null ? "" : valorEditable(previo.monto), true);
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Apartado virtual")
+            .setView(envolver(ficha)).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Confirmar apartado", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            Long monto = OrganizacionMovimiento.saldoDigitado(cantidad.getText().toString());
+            if (monto == null || monto <= 0) {
+                cantidad.setError("Escribe un monto positivo");
+                return;
+            }
+            if (nombre.getText().toString().trim().isEmpty()) {
+                nombre.setError("Escribe el propósito del apartado");
+                return;
+            }
+            try {
+                Registro.guardarApartadoIngreso(this, id, cuenta, nombre.getText().toString(), monto);
+                dialogo.dismiss();
+                actualizarDetalleOrganizacion(id);
+            } catch (IllegalArgumentException error) {
+                cantidad.setError(error.getMessage());
+            }
+        });
     }
 
     private void confirmarPendiente(JSONObject item) {
@@ -3510,6 +3671,8 @@ public final class Inicio extends Activity {
             }
         }
         LinearLayout actividad = grupoAjustes(ficha, "Actividad");
+        if (esReview()) enlaceAjustes(actividad, "Cuadrar saldo", "Solo comparar · no crea ajustes",
+            () -> cuadrarSaldo(cuenta.id));
         enlaceAjustes(actividad, "Ver historial", null, () -> historialCuenta(cuenta.id, mesSeleccionado));
         if (cuenta.activa) {
             enlaceAjustes(actividad, "Conciliar saldo", null, () -> conciliarCuenta(cuenta));
@@ -3533,6 +3696,20 @@ public final class Inicio extends Activity {
         }
         if (cuenta.activa && !cuenta.credito) enlaceAjustes(bolsillos, "Crear bolsillo", null, () -> editarBolsillo(cuenta, null));
 
+        if (esReview()) {
+            try (android.database.Cursor apartados = Registro.apartadosDeCuenta(this, cuenta.id)) {
+                if (apartados.moveToFirst()) {
+                    LinearLayout reservas = grupoAjustes(ficha, "Apartados de ingresos");
+                    texto(reservas, "Anotaciones separadas del saldo y de los bolsillos de la cuenta.",
+                        14, cristal.gris, false);
+                    do {
+                        String ingreso = apartados.getString(0);
+                        enlaceAjustes(reservas, apartados.getString(1), saldoVisible(apartados.getLong(2), cuenta.moneda),
+                            () -> actualizarDetalleOrganizacion(ingreso));
+                    } while (apartados.moveToNext());
+                }
+            }
+        }
         LinearLayout ajustesCuenta = grupoAjustes(ficha, "Ajustes de la cuenta");
         enlaceAjustes(ajustesCuenta, "Titularidad", titular.etiqueta(), () -> editarTitular(cuenta, titular));
         enlaceAjustes(ajustesCuenta, "Saldo de apertura", cuenta.inicio,
@@ -3787,6 +3964,60 @@ public final class Inicio extends Activity {
                     ? "Llegaría al tope" : "Cupo proyectado";
             avisos.add(cuenta.nombre + "\n" + estado + "\n" + cupoRestante(despues));
         }
+    }
+
+    private void cuadrarSaldo(String id) {
+        CuentasLocales.Saldo cuenta = CuentasLocales.buscarSaldo(saldosHoy(), id);
+        if (cuenta == null) return;
+        LinearLayout ficha = campos();
+        texto(ficha, "Solo compara. No se guarda el saldo que escribas ni se crea un ajuste.",
+            15, cristal.gris, false);
+        EditText real = campo(ficha, cuenta.credito ? "Cupo usado que ves en el banco"
+            : "Saldo que ves en el banco o en efectivo", "", false);
+        real.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        real.setSingleLine(true);
+        TextView resultado = texto(ficha, "", 16, cristal.tinta, true);
+        resultado.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout actividad = campos();
+        ficha.addView(actividad);
+        Runnable comparar = () -> {
+            LocalDate hoy = LocalDate.now(Registro.BOGOTA);
+            CuentasLocales.Saldo actual = CuentasLocales.buscarSaldo(CuentasLocales.saldos(this, hoy), id);
+            if (actual == null) { resultado.setText("La cuenta ya no está disponible."); return; }
+            long registrado = actual.credito ? actual.creditoUsado() : actual.total;
+            String rotulo = actual.credito ? "Cupo registrado" : "Saldo registrado";
+            String resumen = rotulo + " · " + saldoVisible(registrado, actual.moneda);
+            String entrada = real.getText().toString();
+            Long observado = OrganizacionMovimiento.saldoDigitado(entrada);
+            if (!entrada.trim().isEmpty()) {
+                if (observado == null || (actual.credito && observado < 0)) resumen += "\nRevisa el monto que escribiste.";
+                else {
+                    try {
+                        long diferencia = Math.subtractExact(observado, registrado);
+                        resumen += diferencia == 0 ? "\nLos montos coinciden."
+                            : "\nDiferencia (real menos registrado) · " + saldoVisible(diferencia, actual.moneda);
+                    } catch (ArithmeticException error) { resumen += "\nNo se pudo calcular la diferencia."; }
+                }
+            }
+            resultado.setText(resumen);
+            actividad.removeAllViews();
+            texto(actividad, "Últimos movimientos confirmados", 15, cristal.tinta, true);
+            JSONArray recientes = Registro.recientesParaCuadrar(this, id, actual.moneda, hoy);
+            if (recientes.length() == 0) texto(actividad, "Aún no hay movimientos confirmados.", 14, cristal.gris, false);
+            for (int i = 0; i < recientes.length(); i++) {
+                JSONObject mov = recientes.optJSONObject(i);
+                String motivo = mov.optString("motivo");
+                boolean origen = id.equals(mov.optString("cuentaOrigenId"));
+                boolean discreto = privacidad().getBoolean("ocultar_montos", false);
+                texto(actividad, mov.optString("fechaCivil") + " · " + (motivo.isEmpty() ? tipoVisible(mov) : motivo)
+                    + " · " + (discreto ? "" : origen ? "−" : "+") + dinero(new BigDecimal(mov.optString("monto")), actual.moneda),
+                    14, cristal.gris, false);
+            }
+        };
+        comparar.run();
+        AlertDialog dialogo = new DialogoPrivado().setTitle("Cuadrar saldo · " + cuenta.nombre)
+            .setView(envolver(ficha)).setNegativeButton("Cerrar", null).setPositiveButton("Comparar", null).show();
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> comparar.run());
     }
 
     private void conciliarCuenta(CuentasLocales.Saldo cuenta) {
@@ -4790,7 +5021,7 @@ public final class Inicio extends Activity {
         automaticas.setChecked(datos.getBoolean("consultar_auto", false));
         ficha.addView(automaticas);
         CheckBox estables = new CheckBox(this);
-        boolean esReview = getPackageName().endsWith(".prueba");
+        boolean esReview = CanalApp.esReview(this);
         estables.setText("Solo versiones estables");
         estables.setChecked(datos.getBoolean("solo_estables", false));
         if (esReview) ficha.addView(estables);
@@ -4901,16 +5132,25 @@ public final class Inicio extends Activity {
         startActivityForResult(archivo, exportar ? REQ_EXPORTAR_CIFRADO : REQ_RESTAURAR_CIFRADO);
     }
 
-    private void claveRespaldo(Uri archivo, boolean exportar) {
+    private void claveRespaldo(Uri archivo, boolean exportar, boolean copiaDeRetorno) {
+        if (!exportar && esCsvSeleccionado(archivo)) {
+            avisoModal("Este archivo es CSV", "Para recuperar las cuentas y los estados de Review, elige la copia cifrada .mdc. El CSV no es una copia completa.");
+            return;
+        }
         LinearLayout ficha = campos();
+        if (copiaDeRetorno) texto(ficha, "Crea una contraseña para recuperar los datos actuales de Pruebas. "
+            + "Solo después de verificar esta copia se reemplazarán los datos.", 15, cristal.gris, false);
         EditText clave = campo(ficha, "Contraseña del respaldo", "", false);
         clave.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         EditText repetir = exportar ? campo(ficha, "Repite la contraseña", "", false) : null;
         if (repetir != null) repetir.setInputType(clave.getInputType());
         texto(ficha, "Usa de 8 a 256 caracteres. La contraseña se necesita para restaurar la copia.",
             14, cristal.gris, false);
-        AlertDialog dialogo = new DialogoPrivado().setTitle(exportar ? "Cifrar respaldo" : "Abrir respaldo cifrado")
-            .setView(envolver(ficha)).setNegativeButton("Cancelar", null).setPositiveButton("Continuar", null).show();
+        AlertDialog dialogo = new DialogoPrivado()
+            .setTitle(copiaDeRetorno ? "Copia de retorno de Pruebas" : exportar ? "Cifrar respaldo" : "Abrir respaldo cifrado")
+            .setView(envolver(ficha)).setNegativeButton("Cancelar", (d, w) -> { if (copiaDeRetorno) cerrarRespaldoPendiente(); })
+            .setPositiveButton(copiaDeRetorno ? "Guardar y reemplazar" : "Continuar", null).show();
+        if (copiaDeRetorno) dialogo.setOnCancelListener(d -> cerrarRespaldoPendiente());
         dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             int n = clave.length();
             if (n < 8 || n > 256) {
@@ -4926,6 +5166,14 @@ public final class Inicio extends Activity {
             clave.getText().clear();
             if (repetir != null) repetir.getText().clear();
             dialogo.dismiss();
+            if (copiaDeRetorno) {
+                Respaldo.Vista pendiente = respaldoPendiente;
+                respaldoPendiente = null;
+                origenRespaldoPendiente = null;
+                if (pendiente != null) aplicarRespaldo(pendiente, archivo, secreto);
+                else Arrays.fill(secreto, '\0');
+                return;
+            }
             if (!exportar) {
                 previsualizarRespaldo(archivo, secreto);
                 return;
@@ -4951,10 +5199,16 @@ public final class Inicio extends Activity {
     private void menuRespaldo() {
         if (esReview()) {
             new DialogoPrivado().setTitle("Respaldo y portabilidad").setItems(new String[]{
-                "Exportar respaldo cifrado", "Restaurar respaldo cifrado",
+                "Exportar respaldo completo (.mdc)", "Restaurar o migrar respaldo completo (.mdc)",
                 "Archivos SQLite y CSV (sin cifrar)"
             }, (d, i) -> {
-                if (i == 2) menuRespaldoClasico(); else opcionesCifrado(i == 0);
+                if (i == 2) menuRespaldoClasico();
+                else if (i == 1 && CanalApp.esPruebas(this)) {
+                    new DialogoPrivado().setTitle("Migrar desde Mi Dinero Review")
+                        .setMessage("En la app anterior, abre Ajustes → Respaldo y exportación → Exportar respaldo cifrado "
+                            + "y guarda el archivo .mdc. No elijas el CSV. Esto no toca la app anterior.")
+                        .setNegativeButton("Cancelar", null).setPositiveButton("Elegir .mdc", (x, w) -> opcionesCifrado(false)).show();
+                } else opcionesCifrado(i == 0);
             }).setNegativeButton("Cerrar", null).show();
             return;
         }
@@ -4988,8 +5242,12 @@ public final class Inicio extends Activity {
                             new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                                 .setType("text/csv").putExtra(Intent.EXTRA_TITLE, nombre), REQ_EXPORTAR_CSV)).show();
                 } else if (!esReview()) opcionesRespaldoSemanal();
-                else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORTAR_CSV);
+                else new DialogoPrivado().setTitle("CSV: solo movimientos")
+                    .setMessage("No restaura cuentas, titularidades ni confirmaciones originales. "
+                        + "Para migrar Mi Dinero usa el respaldo completo .mdc.")
+                    .setNegativeButton("Cancelar", null).setPositiveButton("Importar hoja CSV", (x, w) ->
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORTAR_CSV)).show();
             }).setNegativeButton("Cerrar", null).show();
     }
 
@@ -6321,6 +6579,9 @@ public final class Inicio extends Activity {
         } catch (android.database.sqlite.SQLiteException | IllegalStateException | IllegalArgumentException error) {
             if (Registro.mesCerrado(this, YearMonth.from(borrador.fecha))) {
                 avisoModal("Mes cerrado", "Reabre el mes desde Reportes antes de guardar.");
+            } else if (borrador.idExistente != null && Registro.apartadoIngreso(this, borrador.idExistente) != null
+                    && error.getMessage() != null && error.getMessage().contains("apartado virtual")) {
+                avisoModal("El ingreso tiene un apartado", "Libera o reduce el apartado virtual en el detalle para poder cambiar el ingreso.");
             } else {
                 avisoModal("No se pudo guardar", "Revisa el movimiento e inténtalo de nuevo.");
             }
@@ -6456,6 +6717,8 @@ public final class Inicio extends Activity {
         dialogo(ingreso ? "¿De dónde salió este ingreso?" : "¿En qué gastaste?", entrada)
             .setNeutralButton("Eliminar", (d, w) -> new DialogoPrivado()
                 .setTitle("¿Eliminar este movimiento?")
+                .setMessage(esReview() && Registro.apartadoIngreso(this, id) != null
+                    ? "Al eliminar el ingreso también dejarás de ver su apartado virtual." : null)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Eliminar", (x, y) -> {
                     Registro.editar(this, id, "", true);

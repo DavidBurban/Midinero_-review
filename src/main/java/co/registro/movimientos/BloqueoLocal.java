@@ -13,7 +13,7 @@ final class BloqueoLocal {
     private BloqueoLocal() {}
 
     static boolean activo(Context app) {
-        return app.getPackageName().endsWith(".prueba")
+        return CanalApp.esReview(app)
             && app.getSharedPreferences("privacidad_visual", Context.MODE_PRIVATE).getBoolean("bloqueo_dispositivo", false);
     }
 

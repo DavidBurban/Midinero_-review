@@ -19,6 +19,10 @@ def aplicar(db, archivo):
     if archivo.name.startswith("013_") and not any(
             columna[1] == "nombre_titular" for columna in db.execute("PRAGMA table_info(cuentas)")):
         db.execute("ALTER TABLE cuentas ADD COLUMN nombre_titular TEXT NOT NULL DEFAULT ''")
+    if archivo.name.startswith("021_") and not any(
+            col[1] == "contexto_personal" for col in db.execute("PRAGMA table_info(movimientos)")):
+        db.execute("ALTER TABLE movimientos ADD COLUMN contexto_personal TEXT NOT NULL DEFAULT '' "
+                   "CHECK (contexto_personal IN ('','trabajo','personal'))")
     db.executescript(archivo.read_text())
 
 

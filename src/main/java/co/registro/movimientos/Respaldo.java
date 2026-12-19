@@ -28,14 +28,18 @@ final class Respaldo {
         final int version;
         final long movimientos;
         final long cuentas;
+        final long confirmados;
+        final long pendientes;
         final String desde;
         final String hasta;
 
-        Vista(File archivo, int version, long movimientos, long cuentas, String desde, String hasta) {
+        Vista(File archivo, int version, long movimientos, long cuentas, long confirmados, String desde, String hasta) {
             this.archivo = archivo;
             this.version = version;
             this.movimientos = movimientos;
             this.cuentas = cuentas;
+            this.confirmados = confirmados;
+            this.pendientes = movimientos - confirmados;
             this.desde = desde;
             this.hasta = hasta;
         }
@@ -111,7 +115,16 @@ final class Respaldo {
     }
 
     static void restaurarSqlite(Context contexto, Vista vista) throws IOException {
+        restaurarSqlite(contexto, vista, null, null);
+    }
+
+    static void restaurarSqlite(Context contexto, Vista vista, Uri resguardo, char[] claveResguardo)
+            throws IOException {
         // Se restaura el mismo archivo privado que pasó la vista previa, no otra lectura del URI.
+        if ((resguardo == null) != (claveResguardo == null))
+            throw new IOException("Falta la copia de seguridad de esta instalación.");
+        if (CanalApp.esPruebas(contexto) && resguardo == null)
+            throw new IOException("Primero guarda una copia cifrada de Pruebas.");
         try (SQLiteDatabase copia = SQLiteDatabase.openDatabase(vista.archivo.getPath(), null,
                 SQLiteDatabase.OPEN_READWRITE)) {
             copia.setForeignKeyConstraintsEnabled(true);
@@ -128,6 +141,14 @@ final class Respaldo {
         validarArchivoSqlite(contexto, vista.archivo);
         File dbDestino = contexto.getDatabasePath(NOMBRE_DB);
         synchronized (Registro.class) {
+            if (resguardo != null) {
+                // No se permiten cambios entre la copia de retorno y el reemplazo.
+                exportarSqlite(contexto, resguardo, claveResguardo);
+                try (Vista confirmada = previsualizar(contexto, resguardo, claveResguardo)) {
+                    if (confirmada.version != BaseLocal.VERSION)
+                        throw new IOException("No se pudo comprobar la copia de retorno. No se cambiaron tus datos.");
+                }
+            }
             Registro.prepararCheckpoint(contexto);
             Registro.cerrarBase();
             for (String sufijo : new String[]{"-wal", "-shm", "-journal"}) {
@@ -182,10 +203,12 @@ final class Respaldo {
                 }
             }
             long cuentas = pragmaLong(db, "SELECT count(*) FROM cuentas");
-            try (Cursor c = db.rawQuery("SELECT count(*),min(fecha),max(fecha) "
+            try (Cursor c = db.rawQuery("SELECT count(*),min(fecha),max(fecha),"
+                    + "COALESCE(sum(CASE WHEN estado='completo' THEN 1 ELSE 0 END),0) "
                     + "FROM movimientos WHERE eliminado_ms IS NULL", null)) {
                 if (!c.moveToFirst()) throw new IOException("No se pudo leer el resumen del respaldo.");
-                return new Vista(archivo, version, c.getLong(0), cuentas, c.getString(1), c.getString(2));
+                return new Vista(archivo, version, c.getLong(0), cuentas, c.getLong(3),
+                    c.getString(1), c.getString(2));
             }
         } catch (RuntimeException error) {
             throw new IOException("Archivo SQLite dañado o ilegible.", error);
