@@ -1,5 +1,9 @@
 # Historial de Mi Dinero
 
+## Review 1.7.74.5 · compilación 87 (candidato)
+
+- Intercambio JSON v1 opcional y sin cifrar de cuentas COP compatibles y movimientos con cuentas asignadas, con titular, saldo inicial, IDs, fecha civil y estado. Vista previa y merge exclusivamente aditivo: omite idénticos y cancela todo si hay conflicto. Rechaza tipos no compatibles; no es respaldo MDC completo ni migra créditos, divisas, fotos, presupuesto o vínculos avanzados.
+
 ## Review 1.7.74 · compilación 86 (candidato)
 
 - Cobro inicial parcial y abonos posteriores al comprobante: un único ingreso por cada dinero nuevo confirmado, o vínculo a un movimiento confirmado existente.

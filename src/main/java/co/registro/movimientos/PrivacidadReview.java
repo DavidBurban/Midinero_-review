@@ -3,9 +3,9 @@ package co.registro.movimientos;
 /** Informaciones de privacidad de la edición independiente, consistentes con sus flujos reales. */
 final class PrivacidadReview {
     static final int REVISION_AVISOS = 2;
-    static final int REVISION_POLITICA = 2;
+    static final int REVISION_POLITICA = 3;
     static final String ENCABEZADO =
-        "Política de privacidad de Mi Dinero Review, revisión 2 (27 de diciembre de 2026). "
+        "Política de privacidad de Mi Dinero Review, revisión 3 (27 de diciembre de 2026). "
         + "Desarrollador: Cristian David Burbano Sevillano. Esta política explica el manejo de información de la edición independiente. "
         + "Leerla no autoriza permisos ni el uso de servicios opcionales; cada autorización se solicita de forma separada.";
     static final String AVISOS =
@@ -29,7 +29,7 @@ final class PrivacidadReview {
         + "Su tratamiento depende del proveedor y sus políticas; Mi Dinero no controla esa transmisión. Puedes cambiar a Vosk o desactivar el dictado.";
     static final String RESPALDOS =
         "Tus registros se guardan en el teléfono; no hay inicio de sesión ni sincronización financiera con Mi Dinero. "
-        + "Un respaldo MDC exportado se cifra con contraseña. El CSV no tiene ese cifrado. Solo tú decides dónde guardarlos o compartirlos; "
+        + "Un respaldo MDC exportado se cifra con contraseña. El CSV no tiene ese cifrado. El JSON opcional de intercambio Android–Apple tampoco; el JSON puede incluir nombres de titulares, cuentas, montos y conceptos. Solo tú decides dónde guardarlos o compartirlos; "
         + "el proveedor de almacenamiento o aplicación que elijas puede usar internet. Eliminar datos de la aplicación desde Android o desinstalarla borra sus datos locales; "
         + "las copias que exportaste se deben eliminar por separado si deseas borrarlas. Antes de borrar, comprueba si necesitas conservar una copia.";
     static final String NEGOCIO =

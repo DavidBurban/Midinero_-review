@@ -63,6 +63,7 @@ public final class Inicio extends Activity {
     private static final int REQ_RESTAURAR_CIFRADO = 113;
     private static final int REQ_COPIA_ANTES_RESTAURAR = 119;
     private static final int REQ_ENSAYAR_RESPALDO = 151;
+    private static final int REQ_INTERCAMBIO_EXPORTAR=152, REQ_INTERCAMBIO_IMPORTAR=153;
     private Respaldo.Vista respaldoPendiente;
     private Uri origenRespaldoPendiente;
     private static final int REQ_EXPORTAR_CSV = 103;
@@ -721,6 +722,9 @@ public final class Inicio extends Activity {
             return;
         }
         Uri uri = data.getData();
+        if(requestCode==REQ_INTERCAMBIO_EXPORTAR || requestCode==REQ_INTERCAMBIO_IMPORTAR){
+            procesarIntercambio(uri,requestCode==REQ_INTERCAMBIO_EXPORTAR);return;
+        }
         if (requestCode == REQ_ADJUNTAR_RECIBO) {
             String id = reciboMovimientoId;
             reciboMovimientoId = null;
@@ -7567,7 +7571,8 @@ public final class Inicio extends Activity {
                 "Archivos SQLite y CSV (sin cifrar)"
             };
             if (pruebas) operaciones = new String[]{operaciones[0], operaciones[1], operaciones[2],
-                "Ensayar respaldo .mdc sin restaurar", "Diagnóstico de datos", SaludDatos.estadoVerificacion(this)};
+                "Ensayar respaldo .mdc sin restaurar", "Diagnóstico de datos", SaludDatos.estadoVerificacion(this),
+                "Intercambio Android ↔ Apple (cuentas y movimientos)"};
             new DialogoPrivado().setTitle("Respaldo y portabilidad").setItems(operaciones, (d, i) -> {
                 if (i == 3) {
                     Intent archivo = new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -7577,6 +7582,7 @@ public final class Inicio extends Activity {
                 else if (i == 5) avisoModal("Copia cifrada comprobada",
                     "La fecha se registra al guardar y abrir una copia de esta instalación. "
                     + "El ensayo de un archivo anterior no reemplaza una copia actual.");
+                else if (i == 6 && CanalApp.esPruebas(this)) menuIntercambio();
                 else if (i == 2) menuRespaldoClasico();
                 else if (i == 1 && CanalApp.esPruebas(this)) {
                     new DialogoPrivado().setTitle("Migrar desde Mi Dinero Review")
@@ -7588,6 +7594,87 @@ public final class Inicio extends Activity {
             return;
         }
         menuRespaldoClasico();
+    }
+
+    private static final String ALCANCE_INTERCAMBIO =
+        "Intercambio v1 compatible con cuentas COP (efectivo, ahorro, corriente, depósitos bajo/ordinario o sin definir) y movimientos con cuentas asignadas, incluidos pendientes y transferencias. "
+        + "No admite tarjetas de crédito, otras monedas, movimientos sin cuenta o anteriores al saldo inicial. Conserva la fecha civil, no la hora, y no equivale a MDC completo: no incluye fotos, presupuestos, deudas, compromisos, exenciones GMF, historial de eliminados ni vínculos avanzados de negocio.";
+    private void menuIntercambio() {
+        if(!CanalApp.esPruebas(this))return;
+        if(privacidad().getBoolean("ocultar_montos",false)){avisoModal("Modo discreto","Desactívalo para intercambiar datos.");return;}
+        new DialogoPrivado().setTitle("Intercambio Android ↔ Apple")
+            .setMessage(ALCANCE_INTERCAMBIO+"\n\nEl archivo JSON NO está cifrado y puede contener nombres de titulares, conceptos y montos. Guárdalo o compártelo solo con un destino que elijas; conserva también tu copia MDC cifrada.")
+            .setNegativeButton("Cancelar",null)
+            .setNeutralButton("Importar JSON",(d,w)->{
+                Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                startActivityForResult(i,REQ_INTERCAMBIO_IMPORTAR);
+            }).setPositiveButton("Exportar JSON",(d,w)->{
+                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE,"MiDinero-intercambio-"+LocalDate.now(Registro.BOGOTA)+".json");
+                startActivityForResult(i,REQ_INTERCAMBIO_EXPORTAR);
+            }).show();
+    }
+    private void procesarIntercambio(Uri uri,boolean exportar) {
+        if(!CanalApp.esPruebas(this)||privacidad().getBoolean("ocultar_montos",false))return;
+        new Thread(()->{
+            try {
+                if(exportar){
+                    String json=IntercambioLocal.exportar(getApplicationContext());
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        if(out==null)throw new IOException("No se pudo abrir el destino.");
+                        out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio guardado","JSON v1 de cuentas y movimientos compatibles, sin cifrado. No es respaldo completo.");});
+                } else {
+                    byte[] bytes;
+                    try(InputStream in=getContentResolver().openInputStream(uri);
+                        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                        if(in==null)throw new IOException("No se pudo abrir el archivo.");
+                        byte[] buffer=new byte[8192];int l,total=0;
+                        while((l=in.read(buffer))!=-1) {
+                            if(l==0)continue;
+                            total=Math.addExact(total,l);
+                            if(total>IntercambioFormato.MAX_BYTES)throw new IOException("El archivo supera 16 MiB.");
+                            out.write(buffer,0,l);
+                        }
+                        bytes=out.toByteArray();
+                    }
+                    String json=java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                        .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+                    IntercambioLocal.Vista previa=IntercambioLocal.previsualizar(getApplicationContext(),IntercambioFormato.leer(json));
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())confirmarIntercambio(previa);});
+                }
+            }catch(IllegalArgumentException e){
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio no aplicado",e.getMessage());});
+            }catch(IOException | org.json.JSONException | RuntimeException e){
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio no aplicado","No se pudo validar o abrir el archivo. No se importaron datos.");});
+            }
+        },"MiDinero-intercambio").start();
+    }
+    private void confirmarIntercambio(IntercambioLocal.Vista previa) {
+        if(privacidad().getBoolean("ocultar_montos",false))return;
+        StringBuilder mensaje=new StringBuilder("Se añadirán "+previa.cuentasNuevas+" cuenta(s) y "+previa.movimientosNuevos+" movimiento(s). Se conservarán sin duplicar "+previa.cuentasIguales+" cuenta(s) y "+previa.movimientosIguales+" movimiento(s) ya idénticos.\n\n");
+        for(int i=0;i<Math.min(15,previa.doc.cuentas.size());i++){
+            java.util.Map<String,Object> c=previa.doc.cuentas.get(i);
+            mensaje.append("• ").append(IntercambioFormato.s(c,"nombre")).append(" · ").append(IntercambioFormato.s(c,"tipo")).append("\n");
+        }
+        if(previa.doc.cuentas.size()>15)mensaje.append("… más cuentas compatibles.\n");
+        mensaje.append("\nNo reemplaza ni elimina cuentas o movimientos. Si algún dato cambió o un mes cerrado impide la operación, se cancela todo. Conserva una copia cifrada MDC.");
+        new DialogoPrivado().setTitle("Vista previa · importar sin borrar").setMessage(mensaje.toString())
+            .setNegativeButton("Cancelar",null).setPositiveButton("Añadir registros",(d,w)->{
+                if(privacidad().getBoolean("ocultar_montos",false))return;
+                new Thread(()->{
+                    try {
+                        IntercambioLocal.Vista r=IntercambioLocal.aplicar(getApplicationContext(),previa);
+                        runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio registrado",
+                            "Añadidas "+r.cuentasNuevas+" cuenta(s) y "+r.movimientosNuevos+" movimiento(s). Sin sobrescribir ni duplicar registros idénticos.");});
+                    }catch(RuntimeException e){
+                        runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Importación cancelada","Los datos no se reemplazaron. Revisa conflictos o meses cerrados y abre nuevamente el archivo.");});
+                    }
+                },"MiDinero-importar-intercambio").start();
+            }).show();
     }
 
     private void menuRespaldoClasico() {
