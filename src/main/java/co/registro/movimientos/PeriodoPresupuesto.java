@@ -38,10 +38,20 @@ enum PeriodoPresupuesto {
     static final class Regla {
         final long limite;
         final boolean arrastra;
+        final Long topeEntrada;
 
         Regla(long limite, boolean arrastra) {
+            this(limite, arrastra, null);
+        }
+
+        Regla(long limite, boolean arrastra, Long topeEntrada) {
             this.limite = limite;
             this.arrastra = arrastra;
+            this.topeEntrada = topeEntrada;
+        }
+
+        long limitar(long valor) {
+            return topeEntrada == null ? valor : Math.min(valor, topeEntrada);
         }
     }
 
@@ -59,10 +69,11 @@ enum PeriodoPresupuesto {
         for (LocalDate dia = primero; dia.isBefore(objetivo); dia = siguiente(dia)) {
             Regla regla = historial.floorEntry(dia).getValue();
             Long limiteDelMes = mesesSueltos.get(dia);
-            long total = limiteDelMes == null ? suma(regla.limite, regla.arrastra ? traslado : 0) : limiteDelMes;
+            long total = limiteDelMes == null ? suma(regla.limite, regla.arrastra ? regla.limitar(traslado) : 0) : limiteDelMes;
             traslado = regla.arrastra && limiteDelMes == null ? Math.max(0, total - gastos.getOrDefault(dia, 0L)) : 0;
         }
-        return traslado;
+        Regla reglaObjetivo = historial.floorEntry(objetivo).getValue();
+        return reglaObjetivo.arrastra ? reglaObjetivo.limitar(traslado) : 0L;
     }
 
     static long suma(long base, long adicional) {

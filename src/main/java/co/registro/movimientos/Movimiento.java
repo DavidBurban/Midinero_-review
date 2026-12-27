@@ -105,7 +105,22 @@ final class Movimiento {
         return "";
     }
 
+    static String bancoDestinoExplicitoBreB(String texto) {
+        Matcher menciones = BANCO_CUENTA.matcher(NormalizadorEntidades.menciones(normalizar(texto)));
+        String banco = "";
+        while (menciones.find()) {
+            String encontrado = NormalizadorEntidades.clave(nombre(menciones.group(1)));
+            if (!banco.isEmpty() && !banco.equals(encontrado)) return null;
+            banco = encontrado;
+        }
+        return banco;
+    }
+
     static Movimiento leer(String texto, String bancoConocido) {
+        return leer(texto, bancoConocido, false);
+    }
+
+    static Movimiento leer(String texto, String bancoConocido, boolean permitirBreBEntranteSinBanco) {
         String normal = normalizar(texto);
         if (EXCLUIR.matcher(normal).find() || IRRELEVANTE.matcher(normal).find()
                 || MONTO_NEGATIVO.matcher(texto).find()) return null;
@@ -144,7 +159,7 @@ final class Movimiento {
                 banco = entidad;
             }
         }
-        if (banco.isEmpty() && origen.isEmpty()) return null;
+        if (banco.isEmpty() && origen.isEmpty() && !(ingreso && permitirBreBEntranteSinBanco)) return null;
         if (origen.equals(banco)) origen = "";
 
         Matcher tarjeta = TARJETA.matcher(normal);

@@ -100,12 +100,14 @@ final class Actualizaciones {
 
     static synchronized boolean comprobarReview(Context contexto, boolean manual, Consumer<ResultadoReview> informar) {
         Context app = contexto.getApplicationContext();
-        if (!app.getPackageName().endsWith(".prueba") || !conectada(app) || consultaEnCurso != null || !redDisponible(app))
-            return false;
+        boolean independiente = CanalApp.esPruebas(app);
+        if (!permitirConsultaReview(CanalApp.esReview(app), independiente, conectada(app), manual)
+                || consultaEnCurso != null || !redDisponible(app)) return false;
         SharedPreferences opciones = datos(app);
         long ahora = System.currentTimeMillis();
         long ultimaUvt = opciones.getLong("ultima_uvt", 0);
-        boolean consultarVersion = manual || venceConsulta(ahora, opciones.getLong("ultima_apertura", 0));
+        boolean consultarVersion = permitirCanalVersion(independiente, conectada(app))
+            && (manual || venceConsulta(ahora, opciones.getLong("ultima_apertura", 0)));
         boolean consultarUvt = manual || ultimaUvt <= 0 || ahora < ultimaUvt || ahora - ultimaUvt >= TimeUnit.DAYS.toMillis(1);
         boolean consultarIndicadores = manual || venceDatos(ahora, opciones.getLong("ultima_indicadores", 0));
         if (!consultarVersion && !consultarUvt && !consultarIndicadores) return false;
@@ -174,6 +176,14 @@ final class Actualizaciones {
             informar.accept(resultado);
         }, "MiDinero-consultas-conexion").start();
         return true;
+    }
+
+    static boolean permitirConsultaReview(boolean review, boolean independiente, boolean conectada, boolean manual) {
+        return review && conectada && (!independiente || manual);
+    }
+
+    static boolean permitirCanalVersion(boolean independiente, boolean conectada) {
+        return conectada && !independiente;
     }
 
     static SharedPreferences datos(Context contexto) {

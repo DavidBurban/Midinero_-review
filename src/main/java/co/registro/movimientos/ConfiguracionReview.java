@@ -38,6 +38,7 @@ final class ConfiguracionReview {
     private int paso;
     private boolean conexion;
     private boolean avisos;
+    private boolean politicaLeida;
     private boolean voz;
     private boolean rotacion;
     private boolean cambioTema;
@@ -53,6 +54,8 @@ final class ConfiguracionReview {
         experiencia = app.getSharedPreferences("experiencia", Activity.MODE_PRIVATE);
         conexion = Actualizaciones.conectada(app);
         avisos = ConsentimientoAvisos.concedido(app);
+        politicaLeida = app.getSharedPreferences("privacidad_politica", Activity.MODE_PRIVATE)
+            .getInt("revision_leida", 0) == PrivacidadReview.REVISION_POLITICA;
         voz = app.getSharedPreferences("dictado", Activity.MODE_PRIVATE).getBoolean("activo", false);
         tema = actual;
         iconoLanzador = primera ? IconoLanzador.CLASICO : IconoLanzador.seleccionado(app);
@@ -66,6 +69,7 @@ final class ConfiguracionReview {
             paso = estado.getInt("paso");
             conexion = estado.getBoolean("conexion");
             avisos = estado.getBoolean("avisos");
+            politicaLeida = estado.getBoolean("politicaLeida", politicaLeida);
             voz = estado.getBoolean("voz");
             tema = ExperienciaVisual.guardada(estado.getString("tema"), false);
             iconoLanzador = estado.getString("iconoLanzador", iconoLanzador);
@@ -83,6 +87,7 @@ final class ConfiguracionReview {
         datos.putInt("paso", paso);
         datos.putBoolean("conexion", conexion);
         datos.putBoolean("avisos", avisos);
+        datos.putBoolean("politicaLeida", politicaLeida);
         datos.putBoolean("voz", voz);
         datos.putString("tema", tema.name());
         datos.putString("iconoLanzador", iconoLanzador);
@@ -116,6 +121,12 @@ final class ConfiguracionReview {
         ventana.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (paso == 5 && rotacion && participantes.size() < 2) {
                 android.widget.Toast.makeText(app, "Selecciona al menos dos temas.", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if ((paso == 6 || paso == 7) && CanalApp.esPruebas(app) && !politicaLeida) {
+                android.widget.Toast.makeText(app, "Confirma que leíste la política; esto no autoriza permisos opcionales.",
+                    android.widget.Toast.LENGTH_LONG).show();
+                if (paso == 7) { paso = 6; presentar(); }
                 return;
             }
             if (paso == 7) guardar();
@@ -154,21 +165,23 @@ final class ConfiguracionReview {
             case 0:
                 texto("Organiza tus finanzas. Registra movimientos a mano, con avisos compatibles o dictando en español.");
                 texto("Mi Dinero funciona con o sin internet y guarda tus registros en este teléfono. Puedes usarlo sin crear una cuenta ni entregar claves bancarias.");
+                if (CanalApp.esPruebas(app)) texto("Tú decides cada permiso. La detección de avisos y el dictado son opcionales; puedes continuar sin activarlos. En Ajustes encontrarás Privacidad y tratamiento de datos.");
                 break;
             case 1:
                 conectividad();
                 break;
             case 2:
-                texto("Android permite leer el título y contenido de las notificaciones de otras apps. Mi Dinero solo analiza avisos compatibles de bancos registrados, SMS y Gmail. Las transacciones reconocidas quedan como sugerencias por revisar.");
-                texto("El análisis es local. Los avisos y sus contenidos no se envían a servidores. Se descartan los códigos de verificación. El permiso no autoriza transferencias ni retiros. Puedes revocarlo en Ajustes de Android.");
-                casilla("Quiero activar la detección automática", avisos, valor -> avisos = valor);
+                texto(PrivacidadReview.AVISOS);
+                casilla("He leído esta información y autorizo detectar avisos bancarios", avisos, valor -> avisos = valor);
                 break;
             case 3:
                 restringidos();
                 break;
             case 4:
                 texto("«Gasté quince mil pesos en el almuerzo y pagué con Nequi» puede proponerte un gasto de $15.000 COP en Alimentación, con Nequi si ya está registrada. Revisa y corrige la propuesta antes de guardar.");
-                texto("Para usar el dictado sin conexión, descarga una vez el modelo de español (~39 MB). Se guarda en este teléfono. Solo se conecta al tocar Descargar; el audio y tus finanzas no se envían. Puedes omitirlo y seguir registrando a mano. El permiso del micrófono se pide al pulsar Dictar.");
+                texto(PrivacidadReview.VOZ_LOCAL);
+                texto(PrivacidadReview.VOZ_ANDROID);
+                texto("El permiso del micrófono de Android se pide al pulsar Dictar. No necesitas concederlo para registrar a mano.");
                 CheckBox activarVoz = new CheckBox(app);
                 activarVoz.setText("Mostrar el botón de dictado local");
                 activarVoz.setChecked(voz);
@@ -183,8 +196,18 @@ final class ConfiguracionReview {
                 apariencia();
                 break;
             case 6:
-                texto("Tus movimientos se guardan en el teléfono y no se sincronizan. Si pierdes el dispositivo, borras la app o lo restableces, puedes perder los registros.");
-                texto("En Ajustes puedes exportar e importar manualmente un respaldo cifrado con contraseña y elegir dónde guardarlo. Guarda la contraseña por separado. También puedes activar el bloqueo de pantalla.");
+                if (CanalApp.esPruebas(app)) {
+                    texto(PrivacidadReview.ENCABEZADO);
+                    texto(PrivacidadReview.AVISOS);
+                    texto(PrivacidadReview.RED);
+                    texto(PrivacidadReview.VOZ_LOCAL);
+                    texto(PrivacidadReview.VOZ_ANDROID);
+                    texto(PrivacidadReview.NEGOCIO);
+                }
+                texto(PrivacidadReview.RESPALDOS);
+                texto("Guarda la contraseña del MDC por separado. También puedes activar el bloqueo de pantalla.");
+                if (CanalApp.esPruebas(app)) casilla("He leído y comprendido la política de privacidad. Esto no activa permisos opcionales.",
+                    politicaLeida, valor -> politicaLeida = valor);
                 break;
             case 7:
                 resumen();
@@ -197,7 +220,9 @@ final class ConfiguracionReview {
     private void conectividad() {
         radio(cuerpo, "Sin conexión", "Con conexión", conexion, valor -> conexion = valor);
         texto("Sin conexión. El registro manual y los avisos compatibles funcionan localmente. No hay consultas automáticas; si lo pides, puedes descargar una vez el modelo de voz y luego dictar sin red. Los indicadores podrían quedar desactualizados y no habrá avisos de nuevas versiones.");
-        texto("Con conexión. Consulta indicadores oficiales, directorio y nuevas versiones. Usa datos móviles y las fuentes pueden conocer tu dirección IP. El dictado del sistema es opcional y podría procesar audio externamente con un consentimiento aparte.");
+        texto(CanalApp.esPruebas(app)
+            ? PrivacidadReview.RED
+            : "Con conexión. Consulta indicadores oficiales, directorio y nuevas versiones. Usa datos móviles y las fuentes pueden conocer tu dirección IP. El dictado del sistema es opcional y podría procesar audio externamente con un consentimiento aparte.");
         texto("Los registros financieros se guardan en el teléfono en ambos modos.");
     }
 
@@ -215,7 +240,12 @@ final class ConfiguracionReview {
             boton("Información de Mi Dinero", () -> abrir(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + app.getPackageName()))));
         }
-        boton("Abrir acceso a notificaciones", () -> abrir(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        boton("Abrir acceso a notificaciones", () -> new AlertDialog.Builder(app)
+            .setTitle("Autorizar detección de avisos")
+            .setMessage(PrivacidadReview.AVISOS)
+            .setNegativeButton("Ahora no", (d, w) -> { avisos = false; presentar(); })
+            .setPositiveButton("Acepto y abrir Android", (d, w) ->
+                abrir(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))).show());
         texto("Pulsa Continuar para omitir este permiso.");
     }
 
@@ -290,7 +320,7 @@ final class ConfiguracionReview {
         texto("Reconocimiento de voz · " + (!voz ? "Apagado" : ModeloVozLocal.disponible(app)
             ? "Modelo local listo" : "Activado; falta descargar el modelo para dictar sin conexión"));
         texto("Tema · " + tema.titulo);
-        texto("Icono · " + (IconoLanzador.CIRUELA.equals(iconoLanzador) ? "Moneda Ciruela" : "Clásico"));
+        texto("Icono · " + (IconoLanzador.CIRUELA.equals(iconoLanzador) ? "Moneda Azul" : "Clásico"));
         texto("Rotación · " + (rotacion ? FRECUENCIAS[frecuencia] + " · " + participantes.size() + " temas" : "Apagada"));
         texto("Privacidad · Almacenamiento local y respaldo manual");
     }
@@ -300,6 +330,10 @@ final class ConfiguracionReview {
             android.widget.Toast.makeText(app, "No se pudo cambiar el icono; se conservó la opción segura.",
                 android.widget.Toast.LENGTH_LONG).show();
             return;
+        }
+        if (CanalApp.esPruebas(app) && politicaLeida) {
+            app.getSharedPreferences("privacidad_politica", Activity.MODE_PRIVATE).edit()
+                .putInt("revision_leida", PrivacidadReview.REVISION_POLITICA).apply();
         }
         Actualizaciones.elegirConexion(app, conexion);
         ConsentimientoAvisos.guardar(app, avisos);

@@ -78,15 +78,19 @@ final class EstiloCristal {
         return Math.round(cantidad * contexto.getResources().getDisplayMetrics().density);
     }
 
-    View lienzo(ScrollView pantalla, View navegacion) {
+    View lienzo(ScrollView pantalla, View navegacion, boolean conTeclado) {
         LinearLayout contenido = new LinearLayout(contexto);
         contenido.setOrientation(LinearLayout.VERTICAL);
         contenido.addView(pantalla, new LinearLayout.LayoutParams(-1, 0, 1));
         contenido.addView(navegacion, new LinearLayout.LayoutParams(-1, -2));
-        return pagina(contenido);
+        return pagina(contenido, conTeclado);
     }
 
     View pagina(LinearLayout contenido) {
+        return pagina(contenido, false);
+    }
+
+    View pagina(LinearLayout contenido, boolean conTeclado) {
         Window ventana = contexto.getWindow();
         ventana.setStatusBarColor(Color.TRANSPARENT);
         ventana.setNavigationBarColor(Color.TRANSPARENT);
@@ -108,8 +112,14 @@ final class EstiloCristal {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bordes = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                if (conTeclado) {
+                    // Una unión, no una suma: el teclado ya incluye la zona inferior del sistema.
+                    android.graphics.Insets teclado = insets.getInsets(WindowInsets.Type.ime());
+                    bordes = android.graphics.Insets.max(bordes, teclado);
+                }
                 v.setPadding(bordes.left, bordes.top, bordes.right, bordes.bottom);
             } else {
+                // Android 10 entrega el recorte del IME en los insets legacy con adjustResize.
                 v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             }

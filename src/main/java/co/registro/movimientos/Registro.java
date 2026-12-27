@@ -288,6 +288,18 @@ final class Registro {
     }
 
     static synchronized ArrayList<Compromiso> compromisos(Context contexto) {
+        ArrayList<Compromiso> lista = leerCompromisosManuales(contexto);
+        CiclosTarjetaLocal.agregar(contexto,lista);
+        return lista;
+    }
+
+    static synchronized ArrayList<Compromiso> compromisosEnMoneda(Context contexto,String moneda) {
+        ArrayList<Compromiso> lista=compromisos(contexto);
+        lista.removeIf(c->!moneda.equals(c.moneda));
+        return lista;
+    }
+
+    private static ArrayList<Compromiso> leerCompromisosManuales(Context contexto) {
         ArrayList<Compromiso> lista = new ArrayList<>();
         try (Cursor cursor = db(contexto).rawQuery(
                 "SELECT valor FROM preferencias WHERE clave='compromisos_locales'", null)) {
@@ -306,14 +318,24 @@ final class Registro {
     }
 
     static synchronized void guardarCompromiso(Context contexto, Compromiso compromiso) {
-        ArrayList<Compromiso> lista = compromisos(contexto);
+        if(CiclosTarjetaLocal.gestionado(contexto,compromiso.id)) {
+            Compromiso antes=null;
+            for(Compromiso c:compromisos(contexto)) if(c.id.equals(compromiso.id)){antes=c;break;}
+            CiclosTarjetaLocal.validarMarcacion(antes,compromiso);
+            if(compromiso.id.startsWith(CiclosTarjetaLocal.PREFIJO)) {
+                CiclosTarjetaLocal.marcarPropio(contexto,compromiso.id);
+                return;
+            }
+        }
+        ArrayList<Compromiso> lista = leerCompromisosManuales(contexto);
         lista.removeIf(c -> c.id.equals(compromiso.id));
         lista.add(0, compromiso);
         escribirCompromisos(contexto, lista);
     }
 
     static synchronized void eliminarCompromiso(Context contexto, String id) {
-        ArrayList<Compromiso> lista = compromisos(contexto);
+        if(CiclosTarjetaLocal.gestionado(contexto,id)) return;
+        ArrayList<Compromiso> lista = leerCompromisosManuales(contexto);
         if (lista.removeIf(c -> c.id.equals(id))) escribirCompromisos(contexto, lista);
     }
 
@@ -372,6 +394,7 @@ final class Registro {
         final boolean periodico;
         final boolean arrastra;
         final long arrastre;
+        final Long topeArrastre;
 
         Presupuesto(String categoriaId, String categoria, long limite, long gastado) {
             this(categoriaId, categoria, limite, gastado, false, false, 0L);
@@ -379,6 +402,11 @@ final class Registro {
 
         Presupuesto(String categoriaId, String categoria, long base, long gastado,
                     boolean periodico, boolean arrastra, long arrastre) {
+            this(categoriaId, categoria, base, gastado, periodico, arrastra, arrastre, null);
+        }
+
+        Presupuesto(String categoriaId, String categoria, long base, long gastado,
+                    boolean periodico, boolean arrastra, long arrastre, Long topeArrastre) {
             this.categoriaId = categoriaId;
             this.categoria = categoria;
             this.base = base;
@@ -387,6 +415,7 @@ final class Registro {
             this.periodico = periodico;
             this.arrastra = arrastra;
             this.arrastre = arrastre;
+            this.topeArrastre = topeArrastre;
         }
     }
 
@@ -398,7 +427,7 @@ final class Registro {
         if (!CanalApp.esReview(contexto)) {
             return presupuestosMensuales(contexto, YearMonth.from(fecha));
         }
-        ArrayList<Presupuesto> periodicos = PresupuestosPeriodicos.leer(db(contexto), periodo, periodo.inicio(fecha));
+        ArrayList<Presupuesto> periodicos = PresupuestosPeriodicos.leer(db(contexto), periodo, periodo.inicio(fecha), CanalApp.esPruebas(contexto));
         if (periodo != PeriodoPresupuesto.MENSUAL) return periodicos;
         ArrayList<Presupuesto> mensual = presupuestosMensuales(contexto, YearMonth.from(fecha));
         java.util.HashSet<String> categoriasConLimite = new java.util.HashSet<>();
@@ -410,7 +439,13 @@ final class Registro {
 
     static synchronized void guardarPresupuestoPeriodico(Context contexto, PeriodoPresupuesto periodo, LocalDate desde,
             String categoria, long limite, boolean arrastra, boolean convertirMes) {
-        PresupuestosPeriodicos.guardar(db(contexto), periodo, desde, categoria, limite, arrastra, convertirMes);
+        guardarPresupuestoPeriodico(contexto, periodo, desde, categoria, limite, arrastra, convertirMes, null);
+    }
+
+    static synchronized void guardarPresupuestoPeriodico(Context contexto, PeriodoPresupuesto periodo, LocalDate desde,
+            String categoria, long limite, boolean arrastra, boolean convertirMes, Long topeArrastre) {
+        PresupuestosPeriodicos.guardar(db(contexto), periodo, desde, categoria, limite, arrastra, convertirMes,
+            CanalApp.esPruebas(contexto), topeArrastre);
         avisar(contexto);
     }
 
@@ -422,6 +457,7 @@ final class Registro {
             + "AND NOT EXISTS (SELECT 1 FROM monedas_movimientos mm WHERE mm.movimiento_id=m.id AND mm.moneda<>'COP') "
             + "AND m.eliminado_ms IS NULL AND COALESCE(m.canal_legacy,'')<>'Conciliación' WHERE p.mes=? "
             + "GROUP BY c.id,c.nombre,p.limite_cent ORDER BY c.nombre";
+        if (CanalApp.esPruebas(contexto)) sql = sql.replace("LEFT JOIN movimientos m", "LEFT JOIN gastos_repartidos m");
         ArrayList<Presupuesto> lista = new ArrayList<>();
         try (Cursor c = db(contexto).rawQuery(sql,
                 new String[]{mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString(), mes.toString()})) {
@@ -481,6 +517,47 @@ final class Registro {
         if (alias.id == null) db.insertOrThrow("alias_avisos", null, datos);
         else db.update("alias_avisos", datos, "id=?", new String[]{alias.id});
         avisar(contexto);
+    }
+
+    static final class ResultadoSimulacionAlias {
+        final String estado;
+        final Alias regla;
+        ResultadoSimulacionAlias(String estado, Alias regla) { this.estado = estado; this.regla = regla; }
+    }
+
+    static synchronized ResultadoSimulacionAlias simularAlias(Context app, Alias borrador, String ejemplo) {
+        String palabra = Movimiento.normalizarAlias(borrador.palabra);
+        if (palabra.length() < 2 || palabra.length() > 80 || (borrador.categoria == null && borrador.cuenta == null))
+            throw new IllegalArgumentException("Escribe entre 2 y 80 caracteres y elige una sugerencia.");
+        if (ejemplo.trim().isEmpty() || ejemplo.length() > 300)
+            throw new IllegalArgumentException("Escribe un aviso ficticio de hasta 300 caracteres.");
+        if (Movimiento.leer(ejemplo,"") == null)
+            throw new IllegalArgumentException("Escribe un aviso ficticio con entidad, tipo y monto.");
+        SQLiteDatabase db = db(app);
+        ArrayList<Alias> reglas = alias(app);
+        reglas.removeIf(a -> a.id.equals(borrador.id));
+        if (reglas.stream().anyMatch(a -> a.palabra.equals(palabra)))
+            throw new IllegalArgumentException("Ya hay otra regla con esa palabra.");
+        Alias prueba = new Alias(null,palabra,borrador.categoria,borrador.cuenta);
+        reglas.add(prueba);
+        reglas.sort(java.util.Comparator.<Alias>comparingInt(a -> a.palabra.length()).reversed()
+            .thenComparing(a -> a.palabra));
+        String normal = Movimiento.normalizarAlias(ejemplo), menciones = mencionarCuenta(ejemplo);
+        for (Alias a : reglas) {
+            if (!coincideReglaAviso(normal,menciones,a.palabra)) continue;
+            String cuenta = null;
+            if (a.cuenta != null) {
+                try (Cursor c = db.rawQuery("SELECT id FROM cuentas WHERE id=? AND activa=1 AND NOT EXISTS "
+                        + "(SELECT 1 FROM monedas_cuentas mc WHERE mc.cuenta_id=cuentas.id AND mc.moneda<>'COP')",
+                        new String[]{a.cuenta})) {
+                    if (c.moveToFirst()) cuenta = c.getString(0);
+                }
+            }
+            if (a.categoria == null && cuenta == null) continue;
+            return new ResultadoSimulacionAlias(a == prueba ? "borrador" : "otra",
+                new Alias(a.id,a.palabra,a.categoria,cuenta));
+        }
+        return new ResultadoSimulacionAlias("sin_coincidencia",null);
     }
 
     static synchronized void quitarAlias(Context contexto, String id) {
@@ -564,6 +641,14 @@ final class Registro {
                 if (marcas.moveToFirst())
                     throw new IllegalArgumentException("Revisa las etiquetas Trabajo y Personal antes de unir los registros.");
             }
+            if (CanalApp.esPruebas(contexto)) {
+                try (Cursor c = db.rawQuery("SELECT 1 FROM division_movimiento WHERE movimiento_id IN (?,?) "
+                        + "UNION ALL SELECT 1 FROM reembolsos_movimiento WHERE gasto_id IN (?,?) OR ingreso_id IN (?,?)",
+                        new String[]{mantener,unir,mantener,unir,mantener,unir})) {
+                    if (c.moveToFirst()) throw new IllegalArgumentException(
+                        "Quita primero el reparto o vínculo de reembolso antes de fusionar.");
+                }
+            }
             registro.put("eliminado_ms", System.currentTimeMillis());
             registro.put("fusionado_en_id", mantener);
             if (db.update("movimientos", registro, "id=? AND eliminado_ms IS NULL", new String[]{unir}) != 1) {
@@ -614,6 +699,7 @@ final class Registro {
             + "AND COALESCE(mm.moneda,'COP')=? "
             + "GROUP BY COALESCE(cat.id, ''), COALESCE(cat.nombre, 'Sin categoría') "
             + "ORDER BY total_cent DESC, nombre ASC";
+        if (CanalApp.esPruebas(contexto)) sql = sql.replace("FROM movimientos m", "FROM gastos_repartidos m");
         ArrayList<GastoCategoria> lista = new ArrayList<>();
         try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde, hasta, moneda})) {
             while (c.moveToNext()) {
@@ -670,6 +756,28 @@ final class Registro {
     static synchronized JSONArray listaCuenta(Context contexto, String cuenta, YearMonth mes) {
         return consultar(contexto, " AND ((m.cuenta_origen_id=? AND m.tipo<>'ingreso') OR (m.cuenta_destino_id=? AND m.tipo<>'gasto')) AND m.fecha>=? AND m.fecha<?",
             new String[]{cuenta, cuenta, mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString()});
+    }
+
+    static synchronized JSONArray paginaHistorialCuenta(Context contexto, String cuenta, YearMonth mes,
+            String fechaCursor, long registroCursor, String idCursor) {
+        String filtro = " AND ((m.cuenta_origen_id=? AND m.tipo<>'ingreso') OR (m.cuenta_destino_id=? AND m.tipo<>'gasto'))"
+            + " AND m.fecha>=? AND m.fecha<?";
+        String desde = mes.atDay(1).toString(), hasta = mes.plusMonths(1).atDay(1).toString();
+        if (fechaCursor == null) return consultar(contexto, filtro, new String[]{cuenta, cuenta, desde, hasta},
+            NavegacionLocal.HISTORIAL_PAGINA + 1);
+        String marca = Long.toString(registroCursor);
+        return consultar(contexto, filtro + NavegacionLocal.LIMITE_HISTORIAL,
+            new String[]{cuenta, cuenta, desde, hasta, fechaCursor, fechaCursor, marca,
+                fechaCursor, marca, idCursor}, NavegacionLocal.HISTORIAL_PAGINA + 1);
+    }
+
+    static synchronized long comisionesHistorialCuenta(Context contexto, String cuenta, YearMonth mes) {
+        try (Cursor c = db(contexto).rawQuery("SELECT COALESCE(SUM(monto_cent),0) FROM movimientos"
+                + " WHERE cuenta_origen_id=? AND fecha>=? AND fecha<? AND eliminado_ms IS NULL"
+                + " AND categoria_id='comisiones_banco' AND estado='completo' AND tipo='gasto'",
+                new String[]{cuenta, mes.atDay(1).toString(), mes.plusMonths(1).atDay(1).toString()})) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
     }
 
     static synchronized JSONArray recientesParaCuadrar(Context contexto, String cuenta, String moneda, LocalDate hoy) {
@@ -912,7 +1020,11 @@ final class Registro {
         String id = UUID.randomUUID().toString();
         db.beginTransaction();
         try {
-            if (!clave.isEmpty() && existe(db, "claves_aviso_android", "clave", clave)) return null;
+            // Keep deduplication with copies made before identifier minimization, without rewriting them.
+            String claveLocal = CanalApp.esPruebas(contexto) ? ClavePrivadaAviso.minimizada(clave) : clave;
+            if (!clave.isEmpty() && (existe(db, "claves_aviso_android", "clave", claveLocal)
+                    || (!claveLocal.equals(clave) && existe(db, "claves_aviso_android", "clave", clave))))
+                return null;
             if (mesCerrado(contexto, YearMonth.from(fechaCivil(fecha)))) return null;
             ContentValues valores = movimiento(id, movimiento.ingreso ? "ingreso" : "gasto",
                 fechaCivil(fecha), fecha, centavos(movimiento.monto), "parcial");
@@ -938,7 +1050,7 @@ final class Registro {
             aplicarAlias(db, textoAviso, movimiento.ingreso, valores);
             db.insertOrThrow("movimientos", null, valores);
             guardarComercio(db, id, comercio);
-            registrarClave(db, id, clave);
+            registrarClave(db, id, claveLocal);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1117,9 +1229,33 @@ final class Registro {
 
     static final class ResultadoCsv {
         int nuevos;
-        int confirmados;
+        boolean archivoRepetido;
         int repetidos;
         int cerrados;
+        int rechazadosRestantes;
+    }
+
+    static boolean csvYaImportado(Context contexto, String huella) {
+        String clave = ImportacionCsv.claveArchivo(huella);
+        return !clave.isEmpty() && existe(db(contexto), "preferencias", "clave", clave);
+    }
+
+    static java.util.Set<Integer> csvRechazadas(Context contexto, String huella) {
+        return csvRechazadas(db(contexto), ImportacionCsv.claveArchivo(huella));
+    }
+
+    private static java.util.Set<Integer> csvRechazadas(SQLiteDatabase db, String clave) {
+        java.util.Set<Integer> resultado = new java.util.TreeSet<>();
+        if (clave.isEmpty()) return resultado;
+        try (Cursor c = db.rawQuery("SELECT valor FROM preferencias WHERE clave=?", new String[]{clave + ":rechazadas"})) {
+            if (c.moveToFirst()) for (String fila : c.getString(0).split(",")) {
+                try {
+                    int n = Integer.parseInt(fila);
+                    if (n >= 2 && n < 20002) resultado.add(n);
+                } catch (NumberFormatException ignorar) { }
+            }
+        }
+        return resultado;
     }
 
     static synchronized ResultadoCsv guardarCsv(Context contexto, ImportacionCsv.Vista vista, String cuenta) {
@@ -1128,25 +1264,37 @@ final class Registro {
         java.util.HashMap<String, String> categorias = new java.util.HashMap<>();
         db.beginTransaction();
         try {
+            String claveArchivo = ImportacionCsv.claveArchivo(vista.huella);
+            boolean aplicado = !claveArchivo.isEmpty() && existe(db, "preferencias", "clave", claveArchivo);
+            java.util.Set<Integer> rechazadas = csvRechazadas(db, claveArchivo);
+            if (aplicado != vista.correccion) {
+                resultado.archivoRepetido = true;
+                return resultado;
+            }
+            if (!vista.correccion) rechazadas.addAll(vista.rechazadas);
             String monedaCuenta = cuenta != null && CuentasLocales.esActiva(db, cuenta)
                 ? CatalogoLocal.monedaCuenta(db, cuenta) : null;
             for (Opcion categoria : categorias(contexto))
                 categorias.putIfAbsent(Movimiento.normalizarAlias(categoria.nombre), categoria.id);
             for (ImportacionCsv.Fila fila : vista.movimientos) {
+                if (vista.correccion && !rechazadas.contains(fila.renglon)) {
+                    resultado.repetidos++;
+                    continue;
+                }
                 if (existe(db, "movimientos", "id", fila.id)) {
                     resultado.repetidos++;
+                    rechazadas.remove(fila.renglon);
                     continue;
                 }
                 if (existe(db, "meses_cerrados", "mes", YearMonth.from(fila.fecha).toString())) {
                     resultado.cerrados++;
                     continue;
                 }
-                boolean confirmar = fila.moneda.equals(monedaCuenta) && !"transferencia".equals(fila.tipo);
+                boolean asociar = fila.moneda.equals(monedaCuenta) && !"transferencia".equals(fila.tipo);
                 ContentValues valores = movimiento(fila.id, fila.tipo, fila.fecha,
-                    System.currentTimeMillis(), fila.montoCent, confirmar ? "completo" : "parcial");
-                if (confirmar) {
+                    System.currentTimeMillis(), fila.montoCent, "parcial");
+                if (asociar) {
                     valores.put("ingreso".equals(fila.tipo) ? "cuenta_destino_id" : "cuenta_origen_id", cuenta);
-                    resultado.confirmados++;
                 }
                 valores.put("motivo", fila.motivo);
                 valores.put("canal_legacy", "Importación CSV");
@@ -1168,7 +1316,27 @@ final class Registro {
                 guardarComercio(db, fila.id, Movimiento.comercio(fila.motivo));
                 asociarEtiquetas(db, fila.id, fila.etiquetas);
                 resultado.nuevos++;
+                rechazadas.remove(fila.renglon);
             }
+            // Se registra en la misma transacción; una escritura fallida no bloquea un nuevo intento.
+            if (!aplicado && !claveArchivo.isEmpty()
+                    && (resultado.nuevos > 0 || resultado.repetidos > 0 || !rechazadas.isEmpty()))
+                db.execSQL("INSERT INTO preferencias(clave,valor) VALUES(?, '1')", new String[]{claveArchivo});
+            if (!claveArchivo.isEmpty()) {
+                String claveFilas = claveArchivo + ":rechazadas";
+                if (rechazadas.isEmpty()) db.delete("preferencias", "clave=?", new String[]{claveFilas});
+                else {
+                    java.util.StringJoiner indices = new java.util.StringJoiner(",");
+                    for (int fila : rechazadas) indices.add(Integer.toString(fila));
+                    ContentValues valores = new ContentValues();
+                    valores.put("clave", claveFilas);
+                    valores.put("valor", indices.toString());
+                    db.replaceOrThrow("preferencias", null, valores);
+                }
+            }
+            resultado.rechazadosRestantes = rechazadas.size();
+            if (CanalApp.esPruebas(contexto))
+                TrazabilidadReview.anotarImportacion(db, resultado.nuevos, vista.omitidas, resultado.repetidos + resultado.cerrados);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1192,6 +1360,135 @@ final class Registro {
         }
         avisar(contexto);
         return id;
+    }
+
+    /** La operación se reserva antes de las mutaciones y se finaliza junto a ellas. */
+    static synchronized NegocioLocal.Comprobante guardarComprobanteVenta(Context contexto,String token,
+            String cliente,String concepto,Long loteId,long cantidad,long precioCent,long importe,
+            String modo,String cuenta,String movimientoExistente) {
+        validarModuloComprobante(contexto,token);
+        cliente=ComprobanteVenta.texto(cliente,80,"el nombre del cliente");
+        concepto=ComprobanteVenta.texto(concepto,90,"el producto o servicio");
+        long total=ComprobanteVenta.total(cantidad,precioCent);
+        ComprobanteVenta.pago(importe,total,modo);
+        if("pendiente".equals(modo)) cuenta=null;
+        if(!"existente".equals(modo)) movimientoExistente=null;
+        String huella=ComprobanteVenta.huella("venta",cliente,concepto,loteId==null?null:loteId.toString(),
+            Long.toString(cantidad),Long.toString(precioCent),Long.toString(importe),modo,cuenta,movimientoExistente);
+        LocalDate fecha=LocalDate.now(BOGOTA);
+        SQLiteDatabase db=db(contexto);
+        NegocioLocal.Comprobante resultado;
+        boolean creado=false;
+        db.beginTransaction();
+        try {
+            resultado=resultadoOperacionComprobante(db,token,"venta",huella);
+            if(resultado==null) {
+                if(NegocioLocal.comprobante(db,token)!=null)
+                    throw new IllegalStateException("Este comprobante ya existía. Revisa su historial antes de registrar otro.");
+                if(mesCerrado(contexto,YearMonth.from(fecha))) throw new IllegalStateException("El mes está cerrado.");
+                NegocioLocal.reservarOperacionComprobante(db,token,"venta",huella,importe,fecha.toString());
+                String movimientoId="pendiente".equals(modo)?null:ingresoComprobante(db,fecha,importe,
+                    modo,cuenta,movimientoExistente,concepto,loteId==null,token);
+                ContentValues sale=new ContentValues();
+                sale.put("referencia",concepto); sale.put("fecha",fecha.toString()); sale.put("total_cent",total);
+                long ventaId=db.insertOrThrow("negocio_ventas",null,sale);
+                Long salidaId=null;
+                if(loteId!=null) {
+                    ContentValues salida=new ContentValues(); salida.put("lote_id",loteId);
+                    salida.put("fecha",fecha.toString()); salida.put("unidades",cantidad);
+                    salidaId=db.insertOrThrow("negocio_salidas",null,salida);
+                }
+                if(movimientoId!=null) vincularIngresoComprobante(db,ventaId,movimientoId,importe);
+                ContentValues comprobante=new ContentValues(); comprobante.put("venta_id",ventaId);
+                comprobante.put("token",token); comprobante.put("cliente",cliente);
+                comprobante.put("concepto",concepto); comprobante.put("clase",loteId==null?"servicio":"producto");
+                comprobante.put("cantidad",cantidad); comprobante.put("precio_cent",precioCent);
+                comprobante.put("salida_id",salidaId); comprobante.put("movimiento_original_id",movimientoId);
+                db.insertOrThrow("negocio_comprobantes",null,comprobante);
+                NegocioLocal.finalizarOperacionComprobante(db,token,ventaId,movimientoId);
+                resultado=NegocioLocal.comprobante(db,token);
+                if(resultado==null) throw new IllegalStateException("No se pudo verificar el comprobante.");
+                creado=true;
+            }
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
+        if(creado) avisar(contexto);
+        return resultado;
+    }
+
+    static synchronized NegocioLocal.Comprobante guardarAbonoComprobante(Context contexto,String token,
+            long ventaId,long importe,String modo,String cuenta,String existente) {
+        validarModuloComprobante(contexto,token);
+        if("pendiente".equals(modo)) throw new IllegalArgumentException("Un abono requiere dinero realmente recibido.");
+        ComprobanteVenta.pago(importe,ComprobanteVenta.LIMITE_CENT,modo);
+        if(!"existente".equals(modo)) existente=null;
+        String huella=ComprobanteVenta.huella("abono",Long.toString(ventaId),Long.toString(importe),modo,cuenta,existente);
+        LocalDate fecha=LocalDate.now(BOGOTA);
+        SQLiteDatabase db=db(contexto);
+        NegocioLocal.Comprobante resultado;
+        boolean creado=false;
+        db.beginTransaction();
+        try {
+            resultado=resultadoOperacionComprobante(db,token,"abono",huella);
+            if(resultado==null) {
+                resultado=NegocioLocal.comprobanteVenta(db,ventaId);
+                if(resultado==null) throw new IllegalArgumentException("No existe el comprobante.");
+                if(mesCerrado(contexto,YearMonth.from(fecha))) throw new IllegalStateException("El mes está cerrado.");
+                NegocioLocal.reservarOperacionComprobante(db,token,"abono",huella,importe,fecha.toString());
+                String mov=ingresoComprobante(db,fecha,importe,modo,cuenta,existente,
+                    resultado.concepto,"servicio".equals(resultado.clase),token);
+                // La capacidad de cobros se vuelve a validar dentro de esta transacción; un exceso revierte también el ingreso.
+                vincularIngresoComprobante(db,ventaId,mov,importe);
+                NegocioLocal.finalizarOperacionComprobante(db,token,ventaId,mov);
+                creado=true;
+            }
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
+        if(creado) avisar(contexto);
+        return resultado;
+    }
+
+    private static void validarModuloComprobante(Context contexto,String token) {
+        if(!CanalApp.esPruebas(contexto) || !NegocioLocal.hayComprobantes(contexto))
+            throw new IllegalStateException("Los comprobantes todavía no están disponibles.");
+        if(token==null || !UUID.fromString(token).toString().equals(token))
+            throw new IllegalArgumentException("No se pudo identificar la operación.");
+    }
+    private static NegocioLocal.Comprobante resultadoOperacionComprobante(SQLiteDatabase db,String token,String tipo,String huella) {
+        NegocioLocal.OperacionComprobante op=NegocioLocal.operacionComprobante(db,token);
+        if(op==null) return null;
+        if(!op.tipo.equals(tipo) || !op.huella.equals(huella))
+            throw new IllegalArgumentException("Esta operación ya se usó con datos distintos. No se repetirá.");
+        if(op.ventaId==null) throw new IllegalStateException("Revisa la operación anterior; no se duplicará.");
+        NegocioLocal.Comprobante comprobante=NegocioLocal.comprobanteVenta(db,op.ventaId);
+        if(comprobante==null) throw new IllegalStateException("No se pudo recuperar la operación anterior.");
+        return comprobante;
+    }
+    private static String ingresoComprobante(SQLiteDatabase db,LocalDate fecha,long importe,String modo,
+            String cuenta,String movimientoExistente,String concepto,boolean servicio,String token) {
+        if(cuenta==null || !CuentasLocales.esActiva(db,cuenta) || CatalogoLocal.esCredito(db,cuenta)
+                || !CatalogoLocal.COP.equals(CatalogoLocal.monedaCuenta(db,cuenta)))
+            throw new IllegalArgumentException("Elige una cuenta activa en COP que no sea de crédito.");
+        ArrayList<NegocioLocal.MovimientoNegocio> coincidencias=
+            NegocioLocal.ingresosCoincidentes(db,cuenta,importe,fecha.toString());
+        if("existente".equals(modo)) {
+            for(NegocioLocal.MovimientoNegocio m:coincidencias)
+                if(m.id.equals(movimientoExistente)) return m.id;
+            throw new IllegalArgumentException("El pago existente ya no coincide o fue usado en otra venta.");
+        }
+        if(!coincidencias.isEmpty())
+            throw new IllegalArgumentException("Hay un ingreso sin vincular con ese valor y cuenta de hoy. Revisa y vincula el existente para evitar duplicados.");
+        String categoria=categoriaCatalogo(db,servicio?"servicios_cobrados":"ventas");
+        String id=insertarManual(db,"ingreso",fecha,importe,null,cuenta,categoria,
+            (servicio?"Servicio: ":"Venta: ")+concepto,"completo",null,0,"","Operación "+token);
+        ContentValues contextoTrabajo=new ContentValues(); contextoTrabajo.put("contexto_personal","trabajo");
+        db.update("movimientos",contextoTrabajo,"id=?",new String[]{id});
+        return id;
+    }
+    private static void vincularIngresoComprobante(SQLiteDatabase db,long ventaId,String movimientoId,long importe) {
+        ContentValues pago=new ContentValues(); pago.put("venta_id",ventaId);
+        pago.put("movimiento_id",movimientoId); pago.put("cent",importe);
+        db.insertOrThrow("negocio_cobros",null,pago);
     }
 
     private static String insertarManual(SQLiteDatabase db, String tipo, LocalDate fecha, long montoCent,
@@ -1249,6 +1546,9 @@ final class Registro {
             throw new IllegalArgumentException("Revisa el nombre, el monto y las fechas.");
         }
         SQLiteDatabase db = db(contexto);
+        if (CanalApp.esPruebas(contexto) && !RelojRecurrencias.revisarFecha(contexto, LocalDate.now(BOGOTA)))
+            throw new IllegalStateException("Revisa y confirma la fecha antes de cambiar tus recurrencias.");
+
         if (regla.cuenta != null && (!CuentasLocales.esActiva(db, regla.cuenta)
                 || !regla.moneda.equals(CatalogoLocal.monedaCuenta(db, regla.cuenta)))) {
             throw new IllegalArgumentException("Elige una cuenta activa en la moneda de la regla.");
@@ -1285,6 +1585,9 @@ final class Registro {
 
     static synchronized void activarRecurrencia(Context contexto, String id, boolean activa, LocalDate hoy) {
         SQLiteDatabase db = db(contexto);
+        if (activa && CanalApp.esPruebas(contexto) && !RelojRecurrencias.revisarFecha(contexto, hoy))
+            throw new IllegalStateException("Revisa y confirma la fecha antes de reanudar.");
+
         for (Recurrencia regla : consultarRecurrencias(db, false)) {
             if (!id.equals(regla.id)) continue;
             ContentValues datos = new ContentValues();
@@ -1305,6 +1608,10 @@ final class Registro {
         int procesadas = 0;
         db.beginTransaction();
         try {
+            if (CanalApp.esPruebas(contexto) && !RelojRecurrencias.permite(contexto, db, hoy)) {
+                db.setTransactionSuccessful();
+                return 0;
+            }
             for (Recurrencia regla : consultarRecurrencias(db, true)) {
                 long anterior = regla.siguiente;
                 long siguiente = anterior;
@@ -1410,10 +1717,22 @@ final class Registro {
                                  long montoCent, String origen, String destino, String categoria,
                                  String motivo, String estado, Long acumuladoCent, long comisionCent,
                                  String medio, String referencia) {
+        actualizarManual(contexto, id, tipo, fecha, montoCent, origen, destino, categoria,
+            motivo, estado, acumuladoCent, comisionCent, medio, referencia, null);
+    }
+
+    static synchronized void actualizarManual(Context contexto, String id, String tipo, LocalDate fecha,
+                                 long montoCent, String origen, String destino, String categoria,
+                                 String motivo, String estado, Long acumuladoCent, long comisionCent,
+                                 String medio, String referencia, JSONObject esperado) {
         SQLiteDatabase db = db(contexto);
         long ahora = System.currentTimeMillis();
         db.beginTransaction();
         try {
+            if (esperado != null && CanalApp.esPruebas(contexto)
+                    && !SaludDatos.mismaEdicion(esperado, detalle(contexto, id))) {
+                throw new SaludDatos.EdicionDesactualizada();
+            }
             String moneda = monedaManual(db, origen, destino);
             ContentValues valores = new ContentValues();
             valores.put("tipo", tipo);
@@ -1670,6 +1989,7 @@ final class Registro {
         String destino;
         String categoria;
         String motivo;
+        String fuenteCategoria;
 
         SugerenciaAsistente(String motivo) {
             this.motivo = motivo;
@@ -1717,14 +2037,28 @@ final class Registro {
 
         for (Alias alias : alias(contexto)) {
             if (!coincideReglaAviso(normal, menciones, alias.palabra)) continue;
-            if (salida.categoria == null) salida.categoria = alias.categoria;
+            if (salida.categoria == null && alias.categoria != null) {
+                salida.categoria = alias.categoria;
+                salida.fuenteCategoria = "Coincidió una regla local de avisos que configuraste.";
+            }
         }
-        if (salida.categoria == null) salida.categoria = categoriaCatalogo(db(contexto),
-            CategoriasFinancieras.sugerida(normal, orden.tipo));
-        if (salida.categoria == null) salida.categoria = categoriaEnFrase(contexto, normal, orden.tipo.id);
-        if (salida.categoria == null) salida.categoria = categoriaHistorica(contexto, orden.tipo.id,
-            Movimiento.normalizarAlias(salida.motivo), comercio, moneda);
-        if (salida.categoria == null) salida.categoria = categoriaPorPalabras(normal, orden.tipo);
+        if (salida.categoria == null) {
+            salida.categoria = categoriaCatalogo(db(contexto), CategoriasFinancieras.sugerida(normal, orden.tipo));
+            if (salida.categoria != null) salida.fuenteCategoria = "Reconoció términos del catálogo local.";
+        }
+        if (salida.categoria == null) {
+            salida.categoria = categoriaEnFrase(contexto, normal, orden.tipo.id);
+            if (salida.categoria != null) salida.fuenteCategoria = "Encontró el nombre de una categoría en la frase.";
+        }
+        if (salida.categoria == null) {
+            salida.categoria = categoriaHistorica(contexto, orden.tipo.id,
+                Movimiento.normalizarAlias(salida.motivo), comercio, moneda);
+            if (salida.categoria != null) salida.fuenteCategoria = "Usó categorías de movimientos similares en tu historial local.";
+        }
+        if (salida.categoria == null) {
+            salida.categoria = categoriaPorPalabras(normal, orden.tipo);
+            if (salida.categoria != null) salida.fuenteCategoria = "Coincidió una palabra habitual para esta categoría.";
+        }
 
         if (orden.tipo == AsistenteMonai.Tipo.TRANSFERENCIA) {
             salida.origen = elegirCuentaAsistente(activas, mencionarCuenta(orden.origen));
@@ -1763,6 +2097,19 @@ final class Registro {
             }
         }
         return opciones;
+    }
+
+    static synchronized boolean cuentaElegibleBreB(Context contexto, String id, String banco, LocalDate fecha) {
+        if (id == null || fecha == null
+                || !PoliticaCuentas.titularEnFecha(db(contexto), id, fecha.toString()).isEmpty()
+                || PoliticaCuentas.titular(contexto, id).externa()) return false;
+        for (CuentaAsistente cuenta : cuentasAsistente(contexto, CatalogoLocal.COP, fecha)) {
+            if (id.equals(cuenta.id) && !"efectivo".equals(cuenta.banco)
+                    && cuenta.producto != NormalizadorEntidades.Producto.CREDITO
+                    && cuenta.producto != NormalizadorEntidades.Producto.PREPAGO
+                    && (banco.isEmpty() || banco.equals(cuenta.banco))) return true;
+        }
+        return false;
     }
 
     private static String elegirCuentaAsistente(ArrayList<CuentaAsistente> activas, String texto) {
@@ -1857,6 +2204,9 @@ final class Registro {
             + "AND m.tipo='gasto' AND m.estado='completo' AND m.eliminado_ms IS NULL "
             + "AND COALESCE(m.canal_legacy,'')<>'Conciliación' AND COALESCE(mm.moneda,'COP')=? "
             + "AND (?='' OR m.categoria_id=?) AND (?='' OR m.monto_cent<=CAST(? AS INTEGER))";
+        if (CanalApp.esPruebas(contexto) && categoria != null && !categoria.isEmpty())
+            sql = sql.replace("FROM movimientos m", "FROM gastos_repartidos m")
+                .replace("m.monto_cent<=", "m.monto_original_cent<=");
         String cat = categoria == null ? "" : categoria, max = maximo == null ? "" : maximo.toString();
         try (Cursor c = db(contexto).rawQuery(sql, new String[]{desde.toString(), hasta.toString(), moneda, cat, cat, max, max})) {
             return c.moveToFirst() ? c.getLong(0) : 0;
@@ -1886,7 +2236,8 @@ final class Registro {
         for (CuentasLocales.Saldo cuenta : CuentasLocales.saldos(contexto, hoy)) {
             if (cuenta.activa && moneda.equals(cuenta.moneda)) saldo += cuenta.total - cuenta.reservado;
         }
-        long pendientes = CatalogoLocal.COP.equals(moneda) ? compromisosHasta(contexto, mes) : 0;
+        long pendientes = (CanalApp.esPruebas(contexto)||CatalogoLocal.COP.equals(moneda))
+            ? compromisosHasta(contexto, mes, moneda) : 0;
         Long limite = null;
         if (CatalogoLocal.COP.equals(moneda)) {
             for (Presupuesto p : presupuestos(contexto, mes)) {
@@ -1896,21 +2247,158 @@ final class Registro {
         return new DisponibleAsistente(saldo, pendientes, limite, mes.lengthOfMonth() - hoy.getDayOfMonth() + 1L);
     }
 
-    private static long compromisosHasta(Context contexto, YearMonth mes) {
+    private static long compromisosHasta(Context contexto, YearMonth mes,String moneda) {
         long suma = 0;
-        for (Compromiso compromiso : compromisos(contexto)) {
+        for (Compromiso compromiso : compromisosEnMoneda(contexto,moneda)) {
             suma += compromiso.pendientesHasta(mes.atEndOfMonth()) * compromiso.cuotaCent;
         }
         return suma;
     }
 
+    static final String FILAS_BORRADO = "(id=? OR transferencia_id=?) AND eliminado_ms IS NULL";
+    static final String FILA_DESHACER = "id=? AND eliminado_ms=? AND fusionado_en_id IS NULL";
+    private static final String[][] VINCULOS_BORRADO = {
+        {"apartados_ingreso", "movimiento_id"}, {"division_movimiento", "movimiento_id"},
+        {"reembolsos_movimiento", "ingreso_id"}, {"reembolsos_movimiento", "gasto_id"},
+        {"credito_compra", "compra_id"}, {"credito_abono", "pago_id"},
+        {"autorizaciones_tarjeta", "movimiento_id"}, {"cargos_autorizados", "cargo_id"},
+        {"seguimiento_prestamos", "principal_id"}, {"seguimiento_abonos", "ingreso_id"},
+        {"seguimiento_disputas", "cargo_id"}, {"seguimiento_ventas", "ingreso_id"},
+        {"recurrencias", "origen_id"}, {"ocurrencias_recurrentes", "movimiento_id"},
+        {"pedidos_contraentrega", "ingreso_id"}, {"retenciones_ingreso_local", "ingreso_id"},
+        {"movimientos_en_lista", "movimiento_id"}, {"movimientos", "fusionado_en_id"}
+    };
+
+    static final class PlanBorrado {
+        final String raiz;
+        final ArrayList<String> filas;
+        final ArrayList<String> fechas;
+        final boolean vinculado;
+        PlanBorrado(String raiz, ArrayList<String> filas, ArrayList<String> fechas, boolean vinculado) {
+            this.raiz = raiz;
+            this.filas = filas;
+            this.fechas = fechas;
+            this.vinculado = vinculado;
+        }
+
+        boolean coincide(PlanBorrado otro) {
+            return otro != null && raiz.equals(otro.raiz) && filas.equals(otro.filas)
+                && fechas.equals(otro.fechas) && vinculado == otro.vinculado;
+        }
+    }
+
+    static final class BorradoReversible {
+        final SQLiteDatabase base;
+        final PlanBorrado plan;
+        final long marca;
+
+        BorradoReversible(SQLiteDatabase base, PlanBorrado plan, long marca) {
+            this.base = base;
+            this.plan = plan;
+            this.marca = marca;
+        }
+    }
+
+    private static void verificarPeriodoBorrado(SQLiteDatabase db, String fecha) {
+        if (existe(db, "meses_cerrados", "mes", YearMonth.from(LocalDate.parse(fecha)).toString()))
+            throw new IllegalArgumentException("Reabre el mes en Reportes antes de modificar este movimiento.");
+    }
+
+    private static PlanBorrado planBorrado(SQLiteDatabase base, JSONObject actual) {
+        ArrayList<String> filas = new ArrayList<>(), fechas = new ArrayList<>();
+        String padre = actual.optString("transferenciaId");
+        String raiz = padre.isEmpty() ? actual.optString("id") : padre;
+        boolean vinculado = !padre.isEmpty() || "transferencia".equals(actual.optString("tipo"))
+            || !actual.isNull("saldoConciliado");
+        try (Cursor c = base.query("movimientos", new String[]{"id", "fecha"}, FILAS_BORRADO,
+                new String[]{raiz, raiz}, null, null, "id")) {
+            while (c.moveToNext()) {
+                filas.add(c.getString(0));
+                fechas.add(c.getString(1));
+                verificarPeriodoBorrado(base, c.getString(1));
+            }
+        }
+        if (!filas.contains(raiz) || !filas.contains(actual.optString("id")))
+            throw new SaludDatos.EdicionDesactualizada();
+        if (!vinculado && filas.size() == 1) {
+            for (String[] enlace : VINCULOS_BORRADO) {
+                if (existe(base, enlace[0], enlace[1], raiz)) { vinculado = true; break; }
+            }
+        }
+        return new PlanBorrado(raiz, filas, fechas, vinculado || filas.size() > 1);
+    }
+
+    static synchronized PlanBorrado prepararBorrado(Context contexto, JSONObject esperado) {
+        if (!CanalApp.esPruebas(contexto)) throw new IllegalStateException("Solo disponible en Review.");
+        JSONObject actual = detalle(contexto, esperado.optString("id"));
+        if (!SaludDatos.mismaEdicion(esperado, actual)) throw new SaludDatos.EdicionDesactualizada();
+        return planBorrado(db(contexto), actual);
+    }
+
+    static synchronized BorradoReversible borrarReversible(Context contexto, JSONObject esperado, PlanBorrado previsto) {
+        SQLiteDatabase base = db(contexto);
+        BorradoReversible token;
+        base.beginTransaction();
+        try {
+            PlanBorrado plan = prepararBorrado(contexto, esperado);
+            if (!plan.coincide(previsto)) throw new SaludDatos.EdicionDesactualizada();
+            long marca = System.currentTimeMillis();
+            ContentValues marcaBorrado = new ContentValues();
+            marcaBorrado.put("eliminado_ms", marca);
+            int filas = base.update("movimientos", marcaBorrado, FILAS_BORRADO, new String[]{plan.raiz, plan.raiz});
+            if (filas != plan.filas.size()) throw new SaludDatos.EdicionDesactualizada();
+            token = new BorradoReversible(base, plan, marca);
+            base.setTransactionSuccessful();
+        } finally {
+            base.endTransaction();
+        }
+        avisar(contexto);
+        return token;
+    }
+
+    static synchronized void deshacerBorrado(Context contexto, BorradoReversible token) {
+        SQLiteDatabase base = db(contexto);
+        if (token.base != base) throw new SaludDatos.EdicionDesactualizada();
+        base.beginTransaction();
+        try {
+            ContentValues recuperar = new ContentValues();
+            recuperar.putNull("eliminado_ms");
+            for (int i = 0; i < token.plan.filas.size(); i++) {
+                verificarPeriodoBorrado(base, token.plan.fechas.get(i));
+                int n = base.update("movimientos", recuperar, FILA_DESHACER + " AND fecha=?",
+                    new String[]{token.plan.filas.get(i), String.valueOf(token.marca), token.plan.fechas.get(i)});
+                if (n != 1) throw new SaludDatos.EdicionDesactualizada();
+            }
+            base.setTransactionSuccessful();
+        } finally {
+            base.endTransaction();
+        }
+        avisar(contexto);
+    }
+
     static synchronized void editar(Context contexto, String id, String motivo, boolean eliminar) {
-        ContentValues valores = new ContentValues();
-        if (eliminar) valores.put("eliminado_ms", System.currentTimeMillis());
-        else valores.put("motivo", motivo);
-        String criterio = eliminar ? "(id=? OR transferencia_id=?)" : "id=?";
-        String[] argumentos = eliminar ? new String[]{id, id} : new String[]{id};
-        if (db(contexto).update("movimientos", valores, criterio + " AND eliminado_ms IS NULL", argumentos) > 0) avisar(contexto);
+        editar(contexto, id, motivo, eliminar, null);
+    }
+
+    static synchronized void editar(Context contexto, String id, String motivo, boolean eliminar, JSONObject esperado) {
+        SQLiteDatabase db = db(contexto);
+        int cambios;
+        db.beginTransaction();
+        try {
+            if (esperado != null && CanalApp.esPruebas(contexto)
+                    && !SaludDatos.mismaEdicion(esperado, detalle(contexto, id))) {
+                throw new SaludDatos.EdicionDesactualizada();
+            }
+            ContentValues valores = new ContentValues();
+            if (eliminar) valores.put("eliminado_ms", System.currentTimeMillis());
+            else valores.put("motivo", motivo);
+            String criterio = eliminar ? "(id=? OR transferencia_id=?)" : "id=?";
+            String[] argumentos = eliminar ? new String[]{id, id} : new String[]{id};
+            cambios = db.update("movimientos", valores, criterio + " AND eliminado_ms IS NULL", argumentos);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (cambios > 0) avisar(contexto);
     }
 }
-

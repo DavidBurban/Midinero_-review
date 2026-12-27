@@ -72,9 +72,16 @@ final class Respaldo {
 
     static void prepararSqlite(Context contexto, File copia) throws IOException {
         synchronized (Registro.class) {
+            File actual = contexto.getDatabasePath(NOMBRE_DB);
+            if (CanalApp.esPruebas(contexto)) {
+                long base = actual.length();
+                long wal = new File(actual.getPath() + "-wal").length();
+                EspacioMiDinero.exigir(copia.getParentFile(), Math.addExact(base, wal), 1, "preparar la copia de seguridad");
+            }
             Registro.prepararCheckpoint(contexto);
             Registro.cerrarBase();
-            File actual = contexto.getDatabasePath(NOMBRE_DB);
+            if (CanalApp.esPruebas(contexto))
+                EspacioMiDinero.exigir(copia.getParentFile(), Files.size(actual.toPath()), 1, "preparar la copia de seguridad");
             Files.copy(actual.toPath(), copia.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
         validarArchivoSqlite(contexto, copia);
@@ -96,14 +103,27 @@ final class Respaldo {
         File carpeta = dbDestino.getParentFile();
         if (carpeta == null) throw new IOException("No se encontró la carpeta de base de datos.");
         Files.createDirectories(carpeta.toPath());
+        boolean prueba = CanalApp.esPruebas(contexto);
+        if (prueba) {
+            long declarado = EspacioMiDinero.tamanoSeleccionado(contexto, origen);
+            try {
+                EspacioMiDinero.exigir(carpeta, EspacioMiDinero.tamanoRestaurar(declarado), 1, "preparar la restauración");
+            } catch (IOException error) {
+                if (declarado <= 0) throw new IOException(error.getMessage()
+                    + " El proveedor no informa el tamaño; si puedes, elige una copia local del archivo.", error);
+                throw error;
+            }
+        }
         File temporal = File.createTempFile("mi-dinero-restaurar-", ".sqlite", carpeta);
         boolean listo = false;
         try {
             try (InputStream entrada = contexto.getContentResolver().openInputStream(origen);
                  FileOutputStream salida = new FileOutputStream(temporal)) {
                 if (entrada == null) throw new IOException("No se pudo leer el archivo seleccionado.");
-                if (clave == null) copiarFlujo(entrada, salida);
-                else CifradoRespaldo.leer(entrada, salida, clave);
+                OutputStream limitado = prueba ? EspacioMiDinero.limitarRestauracion(salida, carpeta) : salida;
+                if (clave == null) copiarFlujo(entrada, limitado);
+                else CifradoRespaldo.leer(entrada, limitado, clave);
+                limitado.flush();
                 salida.getFD().sync();
             }
             Vista vista = validarArchivoSqlite(contexto, temporal);
@@ -112,6 +132,12 @@ final class Respaldo {
         } finally {
             if (!listo) borrarSiExiste(temporal);
         }
+    }
+
+    static CompararRespaldo.Resultado comparar(Context contexto,Vista vista) {
+        // La primera schema con ambas lecturas compatibles incluye todas las clasificaciones.
+        if (vista.version < 20) return null;
+        return CompararRespaldo.comparar(contexto,vista.archivo);
     }
 
     static void restaurarSqlite(Context contexto, Vista vista) throws IOException {
@@ -125,27 +151,22 @@ final class Respaldo {
             throw new IOException("Falta la copia de seguridad de esta instalación.");
         if (CanalApp.esPruebas(contexto) && resguardo == null)
             throw new IOException("Primero guarda una copia cifrada de Pruebas.");
-        try (SQLiteDatabase copia = SQLiteDatabase.openDatabase(vista.archivo.getPath(), null,
-                SQLiteDatabase.OPEN_READWRITE)) {
-            copia.setForeignKeyConstraintsEnabled(true);
-            copia.beginTransaction();
-            try {
-                BaseLocal.aplicar(contexto, copia, vista.version, BaseLocal.VERSION);
-                copia.setVersion(BaseLocal.VERSION);
-                copia.execSQL("INSERT OR IGNORE INTO preferencias(clave,valor) VALUES ('historial_07_importado','true')");
-                copia.setTransactionSuccessful();
-            } finally {
-                copia.endTransaction();
-            }
+        if (CanalApp.esPruebas(contexto)) {
+            // La base temporal ya existe. Reservar su posible crecimiento y la copia de retorno
+            // antes de migración/reemplazo; la cuota del destino SAF escogido no se puede verificar.
+            long temporal = Math.multiplyExact(Files.size(vista.archivo.toPath()), 2L);
+            java.nio.file.Path destinoActual = contexto.getDatabasePath(NOMBRE_DB).toPath();
+            long actual = Files.isRegularFile(destinoActual) ? Math.multiplyExact(Files.size(destinoActual), 2L) : 0L;
+            EspacioMiDinero.exigir(vista.archivo.getParentFile(), Math.addExact(temporal, actual), 1, "restaurar y verificar la copia de retorno");
         }
-        validarArchivoSqlite(contexto, vista.archivo);
+        migrarCopia(contexto, vista);
         File dbDestino = contexto.getDatabasePath(NOMBRE_DB);
         synchronized (Registro.class) {
             if (resguardo != null) {
                 // No se permiten cambios entre la copia de retorno y el reemplazo.
                 exportarSqlite(contexto, resguardo, claveResguardo);
                 try (Vista confirmada = previsualizar(contexto, resguardo, claveResguardo)) {
-                    if (confirmada.version != BaseLocal.VERSION)
+                    if (confirmada.version != BaseLocal.version(contexto))
                         throw new IOException("No se pudo comprobar la copia de retorno. No se cambiaron tus datos.");
                 }
             }
@@ -158,6 +179,41 @@ final class Respaldo {
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         }
         Registro.notificarCambios(contexto);
+    }
+
+    // Applies precisely the same migration and validation as restoration, but only to
+    // the temporary file. This entry point never exports, swaps or reopens the live DB.
+    static Vista ensayar(Context contexto, Uri fuente, char[] clave) throws IOException {
+        try (Vista previa = previsualizar(contexto, fuente, clave)) {
+            if (CanalApp.esPruebas(contexto))
+                EspacioMiDinero.exigir(previa.archivo.getParentFile(),
+                    Math.multiplyExact(Files.size(previa.archivo.toPath()), 2L), 1, "ensayar el respaldo");
+            migrarCopia(contexto, previa);
+            Vista resultado = validarArchivoSqlite(contexto, previa.archivo);
+            if (resultado.version != BaseLocal.version(contexto)
+                    || resultado.movimientos != previa.movimientos || resultado.cuentas != previa.cuentas
+                    || resultado.confirmados != previa.confirmados)
+                throw new IOException("El ensayo no conservó las cuentas o los estados.");
+            // Vista contains summary fields only after this scope; the temp file is deleted.
+            return resultado;
+        }
+    }
+
+    private static void migrarCopia(Context contexto, Vista vista) throws IOException {
+        try (SQLiteDatabase copia = SQLiteDatabase.openDatabase(vista.archivo.getPath(), null,
+                SQLiteDatabase.OPEN_READWRITE)) {
+            copia.setForeignKeyConstraintsEnabled(true);
+            copia.beginTransaction();
+            try {
+                BaseLocal.aplicar(contexto, copia, vista.version, BaseLocal.version(contexto));
+                copia.setVersion(BaseLocal.version(contexto));
+                copia.execSQL("INSERT OR IGNORE INTO preferencias(clave,valor) VALUES ('historial_07_importado','true')");
+                copia.setTransactionSuccessful();
+            } finally {
+                copia.endTransaction();
+            }
+        }
+        validarArchivoSqlite(contexto, vista.archivo);
     }
 
     private static List<String> esquema(SQLiteDatabase db) {
@@ -183,7 +239,7 @@ final class Respaldo {
                 throw new IOException("El archivo no corresponde a un respaldo de Mi Dinero.");
             }
             int version = (int) pragmaLong(db, "PRAGMA user_version");
-            if (version < VERSION_MINIMA || version > BaseLocal.VERSION) {
+            if (version < VERSION_MINIMA || version > BaseLocal.version(contexto)) {
                 throw new IOException("Versión de esquema incompatible (" + version + ").");
             }
             try (SQLiteDatabase referencia = SQLiteDatabase.create(null)) {

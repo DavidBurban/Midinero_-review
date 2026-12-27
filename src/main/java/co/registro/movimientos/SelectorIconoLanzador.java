@@ -24,7 +24,7 @@ final class SelectorIconoLanzador {
         grupo.setOrientation(RadioGroup.VERTICAL);
         agregar(activity, estilo, grupo, IconoLanzador.CLASICO, "Clásico", R.mipmap.ic_launcher,
             elegido, alElegir);
-        agregar(activity, estilo, grupo, IconoLanzador.CIRUELA, "Moneda Ciruela", R.mipmap.ic_launcher_ciruela,
+        agregar(activity, estilo, grupo, IconoLanzador.CIRUELA, "Moneda Azul", R.mipmap.ic_launcher_azul,
             elegido, alElegir);
         contenedor.addView(grupo);
         TextView nota = new TextView(activity);

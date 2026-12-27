@@ -52,7 +52,7 @@ final class DescargaVozReview {
             return panel;
         }
         estado.setText("Una descarga única por HTTPS prepara el dictado offline. El audio y tus movimientos no se envían.");
-        boton.setOnClickListener(v -> {
+        Runnable iniciarDescarga = () -> {
             if (descargando[0]) return;
             descargando[0] = true;
             boton.setEnabled(false);
@@ -93,6 +93,15 @@ final class DescargaVozReview {
                     }
                 });
             }, "MiDinero-modelo-voz").start();
+        };
+        boton.setOnClickListener(v -> {
+            if (descargando[0]) return;
+            new android.app.AlertDialog.Builder(actividad)
+                .setTitle("¿Autorizar una descarga del modelo?")
+                .setMessage("Se conectará solo a alphacephei.com para recibir el modelo de español (~39 MB). "
+                    + "El servidor puede ver tu IP. No se envían audio ni movimientos. Esta descarga puntual no cambia el modo de conexión.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Autorizar esta descarga", (d, w) -> iniciarDescarga.run()).show();
         });
         return panel;
     }
