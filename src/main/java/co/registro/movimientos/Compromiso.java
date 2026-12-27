@@ -11,12 +11,19 @@ final class Compromiso {
     final int cuotas;
     final LocalDate limite;
     final int pagadas;
+    final String moneda;
+    final LocalDate corteTarjeta;
 
     Compromiso(String id, String nombre, long cuotaCent, LocalDate primera, int cuotas, int pagadas) {
         this(id, nombre, cuotaCent, primera, cuotas, pagadas, null);
     }
 
     Compromiso(String id, String nombre, long cuotaCent, LocalDate primera, int cuotas, int pagadas, LocalDate limite) {
+        this(id,nombre,cuotaCent,primera,cuotas,pagadas,limite,"COP",null);
+    }
+
+    private Compromiso(String id, String nombre, long cuotaCent, LocalDate primera, int cuotas, int pagadas,
+        LocalDate limite, String moneda, LocalDate corteTarjeta) {
         if (nombre.trim().isEmpty() || cuotaCent <= 0 || cuotaCent > 99_999_999_999_999L
                 || cuotas < 0 || cuotas > 600 || pagadas < 0 || pagadas > 600
                 || (cuotas > 0 && pagadas > cuotas)) {
@@ -29,6 +36,8 @@ final class Compromiso {
         this.cuotas = cuotas;
         this.pagadas = pagadas;
         this.limite = limite;
+        this.moneda = moneda;
+        this.corteTarjeta = corteTarjeta;
         if (limite != null && (cuotas > 0 || limite.isBefore(primera)
                 || cuotasProgramadas() > 600 || pagadas > cuotasProgramadas())) {
             throw new IllegalArgumentException("Revisa la fecha final y las cuotas ya pagadas");
@@ -57,7 +66,13 @@ final class Compromiso {
         return primera.plusMonths(meses).isAfter(fecha) ? meses : meses + 1;
     }
 
+    boolean esTarjeta() { return corteTarjeta!=null; }
+
+    Compromiso asociarTarjeta(String moneda, LocalDate corte) {
+        return new Compromiso(id,nombre,cuotaCent,primera,cuotas,pagadas,limite,moneda,corte);
+    }
+
     Compromiso cambiarPagadas(int cantidad) {
-        return new Compromiso(id, nombre, cuotaCent, primera, cuotas, cantidad, limite);
+        return new Compromiso(id, nombre, cuotaCent, primera, cuotas, cantidad, limite,moneda,corteTarjeta);
     }
 }

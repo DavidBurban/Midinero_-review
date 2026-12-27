@@ -13,11 +13,15 @@ final class ConsentimientoAvisos {
     }
 
     static boolean concedido(Context contexto) {
-        return datos(contexto).getBoolean("aceptado", false);
+        SharedPreferences preferencias = datos(contexto);
+        boolean aceptado = preferencias.getBoolean("aceptado", false);
+        return !CanalApp.esPruebas(contexto) ? aceptado
+            : PrivacidadReview.consentimientoVigente(aceptado, preferencias.getInt("revision_privacidad", 0));
     }
 
     static synchronized void guardar(Context contexto, boolean concede) {
-        datos(contexto).edit().putBoolean("aceptado", concede).apply();
+        datos(contexto).edit().putBoolean("aceptado", concede)
+            .putInt("revision_privacidad", concede ? PrivacidadReview.REVISION_AVISOS : 0).apply();
     }
 
     static boolean permitidoPorAndroid(Context contexto) {

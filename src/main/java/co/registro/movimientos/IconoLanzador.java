@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 /** Gestiona únicamente el icono de inicio de Review. */
 final class IconoLanzador {
     static final String CLASICO = "clasico";
+    // Nombre interno heredado: conserva la selección guardada y el alias al actualizar.
     static final String CIRUELA = "ciruela";
     private static final String PREFS = "icono_lanzador_review";
     private static final String CLAVE = "seleccion";

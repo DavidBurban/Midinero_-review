@@ -79,7 +79,8 @@ final class ModeloVozLocal {
             conexion = (HttpURLConnection) new URL(URL_DESCARGA).openConnection();
             conexion.setConnectTimeout(25_000);
             conexion.setReadTimeout(25_000);
-            conexion.setInstanceFollowRedirects(true);
+            // Solo se permite el destino que se mostró antes de dar permiso.
+            conexion.setInstanceFollowRedirects(false);
             conexion.setRequestProperty("Accept", "application/zip");
             conexion.connect();
             if (!"https".equalsIgnoreCase(conexion.getURL().getProtocol())

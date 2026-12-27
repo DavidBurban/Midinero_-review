@@ -15,14 +15,15 @@ final class BaseLocal extends SQLiteOpenHelper {
         "005_v15_presupuestos_reglas.sql", "006_catalogo_monedas_gmf.sql",
         "007_cuentas_rapidas.sql", "008_gestion_cuentas.sql", "009_naturaleza_cuentas_gmf.sql",
         "010_entidades_perfil_gmf.sql", "011_alcancias.sql", "012_uvt_2027.sql", "013_titularidad_gmf.sql", "014_etiquetas.sql", "015_recurrencias.sql", "016_periodos_presupuesto.sql", "017_listas_movimientos.sql",
-        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql", "020_datos_publicos.sql", "021_organizacion_movimientos.sql"
+        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql", "020_datos_publicos.sql", "021_organizacion_movimientos.sql", "022_detalle_financiero.sql", "023_trazabilidad_review.sql", "024_auditoria.sql", "025_tanda_calidad.sql", "026_tanda_credito.sql", "027_seguimiento_local.sql", "028_negocio_revision.sql", "029_operacion_local.sql", "032_tanda_analitica.sql", "034_fichas_tarjeta.sql", "035_ciclos_tarjeta.sql"
     };
     static final int VERSION = MIGRACIONES.length;
+    static int version(Context contexto) { return CanalApp.esPruebas(contexto) ? VERSION : 21; }
     static final int APPLICATION_ID = 0x4D4D3038;
     private final Context contexto;
 
     BaseLocal(Context contexto) {
-        super(contexto, "mi-dinero.sqlite", null, VERSION);
+        super(contexto, "mi-dinero.sqlite", null, version(contexto));
         this.contexto = contexto;
     }
 
@@ -35,11 +36,11 @@ final class BaseLocal extends SQLiteOpenHelper {
             // Las cuentas de ejemplo de la migración 004 se descartan solo al crear una base nueva.
             aplicar(contexto, db, 0, 4);
             db.delete("cuentas", null, null);
-            aplicar(contexto, db, 4, VERSION);
+            aplicar(contexto, db, 4, version(contexto));
             Registro.asegurarCatalogoEfectivo(db, true);
             db.execSQL("INSERT INTO preferencias(clave,valor) VALUES ('configuracion_inicial_review','cuentas')");
         } else {
-            aplicar(contexto, db, 0, VERSION);
+            aplicar(contexto, db, 0, version(contexto));
         }
         db.execSQL("PRAGMA application_id=" + APPLICATION_ID);
     }

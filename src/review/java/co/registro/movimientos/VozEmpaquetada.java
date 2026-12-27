@@ -1,6 +1,8 @@
 package co.registro.movimientos;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -24,6 +26,8 @@ final class VozEmpaquetada {
         if (minimo <= 0) throw new IOException("El micrófono no admite el formato.");
         try (Model voz = new Model(modelo.getAbsolutePath());
              Recognizer texto = new Recognizer(voz, FRECUENCIA)) {
+            if (contexto.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                throw new IOException("El permiso de micrófono no está disponible.");
             AudioRecord audio = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, FRECUENCIA,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(minimo, 6400));
             try {

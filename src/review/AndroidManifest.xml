@@ -7,6 +7,9 @@
         <intent><action android:name="android.speech.RecognitionService"/></intent>
     </queries>
     <application android:label="${nombreReview}" tools:replace="android:label">
+        <activity android:name="co.registro.movimientos.DemoActivity" android:exported="false"
+            android:label="Demostración aislada" android:process=":demo_ficticio" />
+
         <!-- Review usa alias para que el icono sea intercambiable sin tocar Inicio ni sus intents SEND. -->
         <activity android:name="co.registro.movimientos.Inicio" android:exported="true">
             <intent-filter tools:node="remove">
@@ -27,7 +30,7 @@
         <activity-alias android:name=".InicioCiruela"
             android:targetActivity="co.registro.movimientos.Inicio"
             android:enabled="false" android:exported="true"
-            android:icon="@mipmap/ic_launcher_ciruela" android:roundIcon="@mipmap/ic_launcher_ciruela"
+            android:icon="@mipmap/ic_launcher_azul" android:roundIcon="@mipmap/ic_launcher_azul"
             android:label="${nombreReview}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

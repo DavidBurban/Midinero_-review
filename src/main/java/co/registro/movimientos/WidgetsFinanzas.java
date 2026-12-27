@@ -29,6 +29,47 @@ public final class WidgetsFinanzas {
     private static final Executor HILO = Executors.newSingleThreadExecutor();
     private static final AtomicBoolean PROGRAMADA = new AtomicBoolean();
 
+    private static final Object LOTE = new Object();
+    private static final RefrescoOpcional<Tipo> IDS_LOTE = new RefrescoOpcional<>();
+    private static final java.util.ArrayList<android.content.BroadcastReceiver.PendingResult> FIN_LOTE
+        = new java.util.ArrayList<>();
+    private static boolean esperandoLote;
+
+    private static void agruparOpcional(Context contexto, Tipo tipo, int[] ids,
+            android.content.BroadcastReceiver.PendingResult pendiente) {
+        Context app = contexto.getApplicationContext();
+        synchronized (LOTE) {
+            IDS_LOTE.agregar(tipo, ids);
+            if (pendiente != null) FIN_LOTE.add(pendiente);
+            if (esperandoLote) return;
+            esperandoLote = true;
+        }
+        Runnable iniciar = () -> {
+            java.util.Map<Tipo, int[]> lotes;
+            java.util.ArrayList<android.content.BroadcastReceiver.PendingResult> finales;
+            synchronized (LOTE) {
+                esperandoLote = false;
+                lotes = IDS_LOTE.tomar();
+                finales = new java.util.ArrayList<>(FIN_LOTE);
+                FIN_LOTE.clear();
+            }
+            HILO.execute(() -> {
+                try {
+                    AppWidgetManager gestor = AppWidgetManager.getInstance(app);
+                    if (gestor != null) for (java.util.Map.Entry<Tipo, int[]> lote : lotes.entrySet()) {
+                        try { publicar(app, gestor, lote.getKey(), lote.getValue()); }
+                        catch (RuntimeException error) {
+                            android.util.Log.w("MiDinero", "No se pudo refrescar un widget", error);
+                        }
+                    }
+                } finally {
+                    for (android.content.BroadcastReceiver.PendingResult finalizado : finales) finalizado.finish();
+                }
+            });
+        };
+        if (!new android.os.Handler(app.getMainLooper()).postDelayed(iniciar, 250L)) iniciar.run();
+    }
+
     private WidgetsFinanzas() {}
 
     public static final class Balance extends Widget {
@@ -71,6 +112,10 @@ public final class WidgetsFinanzas {
 
         @Override public void onUpdate(Context contexto, AppWidgetManager gestor, int[] ids) {
             PendingResult pendiente = goAsync();
+            if (CanalApp.esPruebas(contexto)) {
+                agruparOpcional(contexto, tipo, ids, pendiente);
+                return;
+            }
             HILO.execute(() -> {
                 try {
                     publicar(contexto, gestor, tipo, ids);
@@ -122,6 +167,10 @@ public final class WidgetsFinanzas {
         SharedPreferences privacidad = contexto.getSharedPreferences("privacidad_visual", Context.MODE_PRIVATE);
         if (privacidad.getBoolean("ocultar_montos", false) || privacidad.getBoolean("bloquear_capturas", false)) {
             fila(vista, contexto, "Montos ocultos", "");
+            return vista;
+        }
+        if (!Inicio.cuentasOcultas(contexto).isEmpty()) {
+            fila(vista, contexto, "Montos ocultos por privacidad de cuentas", "");
             return vista;
         }
         int espacio = Math.max(2, Math.min(5, (altoDp - 62) / 20));

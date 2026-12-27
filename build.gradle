@@ -38,8 +38,8 @@ android {
         review {
             dimension 'distribucion'
             applicationIdSuffix = pruebasIndependientes ? '.prueba.independiente' : '.prueba'
-            versionCode = pruebasIndependientes ? 55 : 54
-            versionName = pruebasIndependientes ? "1.7.34.5" : "1.7.34"
+            versionCode = pruebasIndependientes ? 83 : 54
+            versionName = pruebasIndependientes ? "1.7.72.5" : "1.7.34"
             if (pruebasIndependientes) {
                 manifestPlaceholders = [nombreReview: 'Mi Dinero Review']
             } else {

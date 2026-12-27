@@ -51,7 +51,8 @@ public final class Avisos extends NotificationListenerService {
                     procesar(aviso, banco, origen, false);
                 }
             } catch (RuntimeException error) {
-                android.util.Log.w("MiDinero", "No se pudo registrar el aviso", error);
+                // No conservar mensajes ni excepciones que pudieran incluir información de un aviso.
+                android.util.Log.w("MiDinero", "No se pudo registrar el aviso");
             }
         });
     }

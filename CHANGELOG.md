@@ -1,5 +1,26 @@
 # Historial de Mi Dinero
 
+## Review 1.7.72.5 · compilación 83 (candidato)
+
+- Ocho pasos con política de privacidad explícita, lectura registrada separada de permisos, detalle de Vosk/Android y acceso a controles en Ajustes.
+- Consentimiento de notificaciones versionado; se requiere nueva autorización si la anterior no incluía la explicación actual. Sin cambios en base de datos.
+- Sin registros de excepciones que pudieran contener avisos.
+
+## Review 1.7.72 · compilación 82
+
+- Eliminación reversible en movimientos elegibles, copia de datos sensibles previa confirmación, comparador por unidad, umbral para envío y calculadora de vuelto.
+
+## Review 1.7.71.5 · compilación 81
+
+- «Moneda Azul» reemplaza a «Moneda Ciruela» en el selector y la pantalla de inicio de Android. Se conserva el icono Clásico como opción predeterminada.
+- Se conserva el alias interno para que la preferencia anterior siga funcionando después de actualizar. No se modifica la base de datos ni el nombre de la app.
+
+## Review 1.7.71 · compilación 80
+
+- Inicio y Asistente ajustan el área visible al abrir el teclado, sin sumar dos veces la barra del sistema. En Clásico, Inicio también desplaza el campo enfocado para que siga a la vista.
+- Asociación local opcional de una llave Bre-B a una cuenta. Un comprobante de ingreso con una llave receptora completa y coincidente puede sugerir la cuenta para revisión; no registra movimientos sin confirmación ni consulta bancos.
+- Solo se prepara la edición Review independiente. No se modifican ni publican las ediciones anteriores.
+
 ## Review 1.7.32 · compilación 52
 
 ### Añadido

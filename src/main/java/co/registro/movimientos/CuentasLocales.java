@@ -145,6 +145,10 @@ final class CuentasLocales {
     }
 
     static ArrayList<Saldo> saldos(Context contexto, LocalDate corte) {
+        return saldos(Registro.db(contexto), corte);
+    }
+
+    static ArrayList<Saldo> saldos(SQLiteDatabase db, LocalDate corte) {
         String sql = "SELECT c.id," + NOMBRE + "," + MONEDA + ",c.activa,"
             + "COALESCE(i.monto_cent,0)+COALESCE((SELECT SUM(a.monto_cent) FROM apuntes_de_cuenta a "
             + "WHERE a.cuenta_id=c.id AND a.fecha<=? AND (i.fecha IS NULL OR a.fecha>=i.fecha)),0),"
@@ -155,7 +159,7 @@ final class CuentasLocales {
             + "LEFT JOIN cuentas_favoritas f ON f.cuenta_id=c.id ORDER BY c.activa DESC," + ORDEN;
         ArrayList<Saldo> saldos = new ArrayList<>();
         String dia = corte.toString();
-        try (Cursor c = Registro.db(contexto).rawQuery(sql, new String[]{dia, dia})) {
+        try (Cursor c = db.rawQuery(sql, new String[]{dia, dia})) {
             while (c.moveToNext()) saldos.add(new Saldo(c));
         }
         return saldos;
