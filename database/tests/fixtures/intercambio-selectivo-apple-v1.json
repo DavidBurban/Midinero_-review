@@ -1,0 +1,43 @@
+{
+  "cuentas" : [
+    {
+      "activa" : true,
+      "entidad" : "Efectivo",
+      "id" : "fixture-efectivo",
+      "moneda" : "COP",
+      "nombre" : "Efectivo prueba",
+      "saldoInicialCent" : 100000,
+      "tipo" : "efectivo",
+      "titular" : "Titular ficticio",
+      "uso" : "personal"
+    }
+  ],
+  "formato" : "MiDineroIntercambio",
+  "movimientos" : [
+    {
+      "categoria" : "Alimentación",
+      "concepto" : "Gasto ficticio",
+      "contexto" : "personal",
+      "estado" : "confirmado",
+      "fecha" : "2026-12-16",
+      "id" : "fixture-gasto",
+      "importeCent" : 5000,
+      "medio" : "Efectivo",
+      "origenId" : "fixture-efectivo",
+      "tipo" : "gasto"
+    },
+    {
+      "categoria" : "Alimentación",
+      "concepto" : "Pendiente ficticio",
+      "contexto" : "",
+      "estado" : "por_confirmar",
+      "fecha" : "2026-12-18",
+      "id" : "fixture-pendiente",
+      "importeCent" : 1250,
+      "medio" : "Efectivo",
+      "origenId" : "fixture-efectivo",
+      "tipo" : "gasto"
+    }
+  ],
+  "version" : 1
+}

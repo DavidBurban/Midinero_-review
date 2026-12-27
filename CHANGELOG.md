@@ -1,5 +1,9 @@
 # Historial de Mi Dinero
 
+## Review 1.7.75 · compilación 88 (candidato)
+
+- Exportación selectiva Android ↔ Apple v1 con cuentas COP compatibles, lista de cuentas omitidas, conteos por motivo, exclusión completa de transferencia y comisiones vinculadas, vista previa obligatoria y comprobación de vigencia antes de escribir. No ajusta saldos ni altera registros locales. No migra crédito/USD; el JSON parcial no sustituye MDC cifrado.
+
 ## Review 1.7.74.5 · compilación 87 (candidato)
 
 - Intercambio JSON v1 opcional y sin cifrar de cuentas COP compatibles y movimientos con cuentas asignadas, con titular, saldo inicial, IDs, fecha civil y estado. Vista previa y merge exclusivamente aditivo: omite idénticos y cancela todo si hay conflicto. Rechaza tipos no compatibles; no es respaldo MDC completo ni migra créditos, divisas, fotos, presupuesto o vínculos avanzados.

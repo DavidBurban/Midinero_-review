@@ -75,6 +75,40 @@ final class IntercambioFormato {
         conjunto.remove("fechaSaldoInicial"); conjunto.remove("origenId"); conjunto.remove("destinoId");
         if(!conjunto.isEmpty())throw new IllegalArgumentException("Campos incompletos; usa intercambio v1.");
     }
+    private static Map<String,Object> cuentaValidada(JSONObject c) throws JSONException {
+            claves(c,"id","nombre","entidad","tipo","moneda","titular","uso","activa","saldoInicialCent","fechaSaldoInicial");
+            Map<String,Object> m=mapa("id",texto(c,"id",150,false,false),"nombre",texto(c,"nombre",200,false,false),
+                "entidad",texto(c,"entidad",150,true,false),"tipo",valor(c,"tipo","efectivo","bajo","ordinario","ahorros","corriente","sin_definir"),
+                "moneda",valor(c,"moneda","COP"),"titular",texto(c,"titular",150,true,false),
+                "uso",valor(c,"uso","personal","negocio","sin_clasificar"),"activa",booleano(c,"activa"),
+                "saldoInicialCent",entero(c,"saldoInicialCent",-LIMITE,LIMITE),"fechaSaldoInicial",fecha(c,"fechaSaldoInicial",true));
+        return m;
+    }
+    private static Map<String,Object> movimientoValidado(JSONObject v,Map<String,Map<String,Object>> porId) throws JSONException {
+            claves(v,"id","tipo","estado","fecha","importeCent","origenId","destinoId","concepto","categoria","medio","contexto");
+            Map<String,Object> m=mapa("id",texto(v,"id",150,false,false),
+                "tipo",valor(v,"tipo","ingreso","gasto","transferencia"),"estado",valor(v,"estado","confirmado","pendiente","por_confirmar"),
+                "fecha",fecha(v,"fecha",false),"importeCent",entero(v,"importeCent",1,LIMITE),
+                "origenId",texto(v,"origenId",150,false,true),"destinoId",texto(v,"destinoId",150,false,true),
+                "concepto",texto(v,"concepto",4096,true,false),"categoria",texto(v,"categoria",150,true,false),
+                "medio",texto(v,"medio",150,true,false),"contexto",valor(v,"contexto","trabajo","personal",""));
+            String tipo=s(m,"tipo"),a=s(m,"origenId"),b=s(m,"destinoId");
+            if(("ingreso".equals(tipo)&&(a!=null||b==null)) || ("gasto".equals(tipo)&&(a==null||b!=null))
+                || ("transferencia".equals(tipo)&&(a==null||b==null||a.equals(b))))
+                throw new IllegalArgumentException("El intercambio requiere asignar cuentas a cada movimiento, incluso pendientes.");
+            for(String cuenta:new String[]{a,b})if(cuenta!=null) {
+                Map<String,Object> c=porId.get(cuenta);
+                if(c==null)throw new IllegalArgumentException("Un movimiento tiene una cuenta inexistente.");
+                String inicial=s(c,"fechaSaldoInicial");
+                if(inicial!=null && s(m,"fecha").compareTo(inicial)<0)
+                    throw new IllegalArgumentException("Hay movimientos anteriores al saldo inicial de su cuenta; el intercambio no puede garantizar el saldo.");
+            }
+        return m;
+    }
+    static void validarCuenta(Map<String,Object> c) throws JSONException {cuentaValidada(objeto(c));}
+    static void validarMovimiento(Map<String,Object> m,Map<String,Map<String,Object>> cuentas) throws JSONException {
+        movimientoValidado(objeto(m),cuentas);
+    }
     static Documento leer(String json) throws JSONException {
         if(json==null || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX_BYTES)
             throw new IllegalArgumentException("El intercambio supera 16 MiB.");
@@ -88,37 +122,15 @@ final class IntercambioFormato {
         HashSet<String> nombres=new HashSet<>(),idsMov=new HashSet<>();
         for(int i=0;i<cs.length();i++){
             JSONObject c=cs.getJSONObject(i);
-            claves(c,"id","nombre","entidad","tipo","moneda","titular","uso","activa","saldoInicialCent","fechaSaldoInicial");
-            Map<String,Object> m=mapa("id",texto(c,"id",150,false,false),"nombre",texto(c,"nombre",200,false,false),
-                "entidad",texto(c,"entidad",150,true,false),"tipo",valor(c,"tipo","efectivo","bajo","ordinario","ahorros","corriente","sin_definir"),
-                "moneda",valor(c,"moneda","COP"),"titular",texto(c,"titular",150,true,false),
-                "uso",valor(c,"uso","personal","negocio","sin_clasificar"),"activa",booleano(c,"activa"),
-                "saldoInicialCent",entero(c,"saldoInicialCent",-LIMITE,LIMITE),"fechaSaldoInicial",fecha(c,"fechaSaldoInicial",true));
+            Map<String,Object> m=cuentaValidada(c);
             if(porId.put(s(m,"id"),m)!=null || !nombres.add(canonNombre(s(m,"nombre"))))
                 throw new IllegalArgumentException("Hay cuentas duplicadas por ID o nombre.");
             cuentas.add(m);
         }
         for(int i=0;i<ms.length();i++){
             JSONObject v=ms.getJSONObject(i);
-            claves(v,"id","tipo","estado","fecha","importeCent","origenId","destinoId","concepto","categoria","medio","contexto");
-            Map<String,Object> m=mapa("id",texto(v,"id",150,false,false),
-                "tipo",valor(v,"tipo","ingreso","gasto","transferencia"),"estado",valor(v,"estado","confirmado","pendiente","por_confirmar"),
-                "fecha",fecha(v,"fecha",false),"importeCent",entero(v,"importeCent",1,LIMITE),
-                "origenId",texto(v,"origenId",150,false,true),"destinoId",texto(v,"destinoId",150,false,true),
-                "concepto",texto(v,"concepto",4096,true,false),"categoria",texto(v,"categoria",150,true,false),
-                "medio",texto(v,"medio",150,true,false),"contexto",valor(v,"contexto","trabajo","personal",""));
+            Map<String,Object> m=movimientoValidado(v,porId);
             if(!idsMov.add(s(m,"id")))throw new IllegalArgumentException("Hay movimientos duplicados por ID.");
-            String tipo=s(m,"tipo"),a=s(m,"origenId"),b=s(m,"destinoId");
-            if(("ingreso".equals(tipo)&&(a!=null||b==null)) || ("gasto".equals(tipo)&&(a==null||b!=null))
-                || ("transferencia".equals(tipo)&&(a==null||b==null||a.equals(b))))
-                throw new IllegalArgumentException("El intercambio requiere asignar cuentas a cada movimiento, incluso pendientes.");
-            for(String cuenta:new String[]{a,b})if(cuenta!=null) {
-                Map<String,Object> c=porId.get(cuenta);
-                if(c==null)throw new IllegalArgumentException("Un movimiento tiene una cuenta inexistente.");
-                String inicial=s(c,"fechaSaldoInicial");
-                if(inicial!=null && s(m,"fecha").compareTo(inicial)<0)
-                    throw new IllegalArgumentException("Hay movimientos anteriores al saldo inicial de su cuenta; el intercambio no puede garantizar el saldo.");
-            }
             movs.add(m);
         }
         return new Documento(cuentas,movs);
@@ -131,13 +143,14 @@ final class IntercambioFormato {
         leer(json); // nunca exportar un archivo que nuestro lector estricto rechazaría
         return json;
     }
+    private static JSONObject objeto(Map<String,Object> m) throws JSONException {
+        JSONObject o=new JSONObject();
+        for(Map.Entry<String,Object> e:m.entrySet())o.put(e.getKey(),e.getValue()==null?JSONObject.NULL:e.getValue());
+        return o;
+    }
     private static JSONArray arreglo(List<Map<String,Object>> datos) throws JSONException {
         JSONArray a=new JSONArray();
-        for(Map<String,Object> m:datos) {
-            JSONObject o=new JSONObject();for(Map.Entry<String,Object> e:m.entrySet())
-                o.put(e.getKey(),e.getValue()==null?JSONObject.NULL:e.getValue());
-            a.put(o);
-        }
+        for(Map<String,Object> m:datos)a.put(objeto(m));
         return a;
     }
 }

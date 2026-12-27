@@ -21,8 +21,8 @@ class SimuladorSalidaDeuda(unittest.TestCase):
 
     def test_dos_ediciones_no_cambian_y_esta_es_solo_independiente(self):
         gradle=(ROOT/"build.gradle").read_text()
-        self.assertIn('versionCode = pruebasIndependientes ? 87 : 54',gradle)
-        self.assertIn('versionName = pruebasIndependientes ? "1.7.74.5" : "1.7.34"',gradle)
+        self.assertIn('versionCode = pruebasIndependientes ? 88 : 54',gradle)
+        self.assertIn('versionName = pruebasIndependientes ? "1.7.75" : "1.7.34"',gradle)
         self.assertIn("versionName '1.7.10'",gradle)
         self.assertIn("versionCode 36",gradle)
         self.assertIn("minSdk 29",gradle)

@@ -715,6 +715,7 @@ public final class Inicio extends Activity {
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQ_COPIA_ANTES_RESTAURAR) cerrarRespaldoPendiente();
+            if (requestCode == REQ_INTERCAMBIO_EXPORTAR) intercambioExportacionPendiente=null;
             return;
         }
         if (requestCode == REQ_COMPROBANTE_ASISTENTE) {
@@ -7596,35 +7597,108 @@ public final class Inicio extends Activity {
         menuRespaldoClasico();
     }
 
+    private IntercambioSeleccion.Plan intercambioExportacionPendiente;
     private static final String ALCANCE_INTERCAMBIO =
         "Intercambio v1 compatible con cuentas COP (efectivo, ahorro, corriente, depósitos bajo/ordinario o sin definir) y movimientos con cuentas asignadas, incluidos pendientes y transferencias. "
         + "No admite tarjetas de crédito, otras monedas, movimientos sin cuenta o anteriores al saldo inicial. Conserva la fecha civil, no la hora, y no equivale a MDC completo: no incluye fotos, presupuestos, deudas, compromisos, exenciones GMF, historial de eliminados ni vínculos avanzados de negocio.";
     private void menuIntercambio() {
         if(!CanalApp.esPruebas(this))return;
         if(privacidad().getBoolean("ocultar_montos",false)){avisoModal("Modo discreto","Desactívalo para intercambiar datos.");return;}
+        intercambioExportacionPendiente=null;
         new DialogoPrivado().setTitle("Intercambio Android ↔ Apple")
-            .setMessage(ALCANCE_INTERCAMBIO+"\n\nEl archivo JSON NO está cifrado y puede contener nombres de titulares, conceptos y montos. Guárdalo o compártelo solo con un destino que elijas; conserva también tu copia MDC cifrada.")
+            .setMessage(ALCANCE_INTERCAMBIO+"\n\nPuedes elegir las cuentas COP compatibles y revisar cuáles quedan fuera. Una transferencia y su comisión se omiten juntas si falta una cuenta o un registro incompatible. El archivo JSON NO está cifrado; conserva también tu MDC cifrado.")
             .setNegativeButton("Cancelar",null)
             .setNeutralButton("Importar JSON",(d,w)->{
                 Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                 startActivityForResult(i,REQ_INTERCAMBIO_IMPORTAR);
-            }).setPositiveButton("Exportar JSON",(d,w)->{
-                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json").putExtra(Intent.EXTRA_TITLE,"MiDinero-intercambio-"+LocalDate.now(Registro.BOGOTA)+".json");
-                startActivityForResult(i,REQ_INTERCAMBIO_EXPORTAR);
-            }).show();
+            }).setPositiveButton("Exportar JSON",(d,w)->elegirCuentasIntercambio()).show();
+    }
+    private void elegirCuentasIntercambio(){
+        if(privacidad().getBoolean("ocultar_montos",false))return;
+        new Thread(()->{
+            try{
+                java.util.List<IntercambioSeleccion.Cuenta> catalogo=IntercambioLocal.catalogoExportacion(getApplicationContext());
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||privacidad().getBoolean("ocultar_montos",false))return;
+                    ArrayList<IntercambioSeleccion.Cuenta> compatibles=new ArrayList<>();
+                    for(IntercambioSeleccion.Cuenta c:catalogo)if(c.elegible())compatibles.add(c);
+                    if(compatibles.isEmpty()){
+                        avisoModal("No hay cuentas compatibles","El intercambio v1 requiere cuentas COP no crediticias. Conserva tus cuentas de crédito, divisas y demás datos en un MDC cifrado.");
+                        return;
+                    }
+                    String[] nombres=new String[compatibles.size()];boolean[] marcas=new boolean[compatibles.size()];
+                    for(int i=0;i<compatibles.size();i++){
+                        IntercambioSeleccion.Cuenta c=compatibles.get(i);
+                        nombres[i]=c.nombre+(IntercambioFormato.b(c.dato,"activa")?"":" · inactiva");
+                        marcas[i]=true;
+                    }
+                    int incompatibles=catalogo.size()-compatibles.size();
+                    new DialogoPrivado().setTitle("Elegir cuentas COP · "+incompatibles+" no compatibles")
+                        .setMultiChoiceItems(nombres,marcas,(d,i,activo)->marcas[i]=activo)
+                        .setNegativeButton("Cancelar",null)
+                        .setPositiveButton("Vista previa",(d,w)->{
+                            java.util.Set<String> ids=new java.util.LinkedHashSet<>();
+                            for(int i=0;i<marcas.length;i++)if(marcas[i])ids.add(compatibles.get(i).id);
+                            if(ids.isEmpty()){avisoModal("Sin selección","Selecciona al menos una cuenta compatible.");return;}
+                            prepararIntercambioExportacion(ids);
+                        }).show();
+                });
+            }catch(RuntimeException err){
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("No se pudo leer el catálogo","Tus datos siguen intactos. Vuelve a abrir el intercambio.");});
+            }
+        },"MiDinero-seleccion-intercambio").start();
+    }
+    private void prepararIntercambioExportacion(java.util.Set<String> seleccion){
+        if(privacidad().getBoolean("ocultar_montos",false))return;
+        new Thread(()->{
+            try {
+                IntercambioSeleccion.Plan plan=IntercambioLocal.prepararExportacion(getApplicationContext(),seleccion);
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||privacidad().getBoolean("ocultar_montos",false))return;
+                    LinearLayout ficha=campos();
+                    texto(ficha,IntercambioSeleccion.resumen(plan),15,cristal.tinta,false);
+                    new DialogoPrivado().setTitle("Vista previa · exportar "+(plan.parcial()?"parcial":"cuentas"))
+                        .setView(envolver(ficha)).setNegativeButton("Cancelar",null)
+                        .setNeutralButton("Cambiar selección",(d,w)->elegirCuentasIntercambio())
+                        .setPositiveButton(plan.parcial()?"Guardar JSON parcial":"Guardar JSON",(d,w)->{
+                            if(privacidad().getBoolean("ocultar_montos",false))return;
+                            intercambioExportacionPendiente=plan;
+                            String nombre="MiDinero-intercambio-"+(plan.parcial()?"parcial-":"")+LocalDate.now(Registro.BOGOTA)+".json";
+                            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("application/json").putExtra(Intent.EXTRA_TITLE,nombre);
+                            try{startActivityForResult(i,REQ_INTERCAMBIO_EXPORTAR);}
+                            catch(RuntimeException err){intercambioExportacionPendiente=null;avisoModal("No se pudo abrir el selector","Elige otra ubicación; tus datos no se modificaron.");}
+                        }).show();
+                });
+            }catch(IllegalArgumentException err){
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Exportación no preparada",err.getMessage());});
+            }catch(org.json.JSONException | RuntimeException err){
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Exportación no preparada","El archivo no pudo validarse. Tus datos no se modificaron.");});
+            }
+        },"MiDinero-vista-intercambio").start();
     }
     private void procesarIntercambio(Uri uri,boolean exportar) {
+        final IntercambioSeleccion.Plan preparada=intercambioExportacionPendiente;
+        intercambioExportacionPendiente=null;
         if(!CanalApp.esPruebas(this)||privacidad().getBoolean("ocultar_montos",false))return;
+        if(exportar && preparada==null){
+            avisoModal("Vista previa caducada","Vuelve a elegir las cuentas y revisa la vista previa. No se escribieron datos en el archivo.");
+            return;
+        }
         new Thread(()->{
             try {
                 if(exportar){
-                    String json=IntercambioLocal.exportar(getApplicationContext());
+                    IntercambioSeleccion.Plan actual=IntercambioLocal.prepararExportacion(getApplicationContext(),preparada.seleccion);
+                    if(!preparada.mismo(actual))
+                        throw new IllegalArgumentException("Los datos cambiaron desde la vista previa. Vuelve a seleccionar y confirmar; no se escribieron datos.");
+                    if(privacidad().getBoolean("ocultar_montos",false))
+                        throw new IllegalArgumentException("Modo discreto activado. No se escribieron datos.");
+                    String json=actual.json;
                     try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
                         if(out==null)throw new IOException("No se pudo abrir el destino.");
                         out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     }
-                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio guardado","JSON v1 de cuentas y movimientos compatibles, sin cifrado. No es respaldo completo.");});
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio guardado",(preparada.parcial()?"JSON parcial guardado. Se omitieron "+preparada.omitidas.size()+" cuenta(s) y "+preparada.movimientosOmitidos()+" movimiento(s). Los saldos de destino pueden diferir. ":"JSON v1 guardado. ")+"Sin cifrado; conserva un MDC completo.");});
                 } else {
                     byte[] bytes;
                     try(InputStream in=getContentResolver().openInputStream(uri);
@@ -7647,9 +7721,9 @@ public final class Inicio extends Activity {
                     runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())confirmarIntercambio(previa);});
                 }
             }catch(IllegalArgumentException e){
-                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio no aplicado",e.getMessage());});
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal(exportar?"Exportación cancelada":"Intercambio no aplicado",e.getMessage());});
             }catch(IOException | org.json.JSONException | RuntimeException e){
-                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio no aplicado","No se pudo validar o abrir el archivo. No se importaron datos.");});
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal(exportar?"Exportación no completada":"Intercambio no aplicado",exportar?"No se pudo guardar o validar el archivo completo. Si el selector creó un archivo, no lo uses; vuelve a exportar. Tus registros locales no se modificaron.":"No se pudo validar o abrir el archivo. No se importaron datos.");});
             }
         },"MiDinero-intercambio").start();
     }

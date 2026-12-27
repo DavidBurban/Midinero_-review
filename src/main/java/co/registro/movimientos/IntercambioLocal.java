@@ -25,7 +25,9 @@ final class IntercambioLocal {
     private static final class Actuales {
         final Map<String,Map<String,Object>> cuentas=new LinkedHashMap<>(), movs=new LinkedHashMap<>();
         final Set<String> incompatiblesCuenta=new HashSet<>(), incompatiblesMov=new HashSet<>(), nombres=new HashSet<>();
-        int movsNoExportables;
+        int movsNoExportables,eliminados;
+        final List<IntercambioSeleccion.Cuenta> catalogo=new ArrayList<>();
+        final List<IntercambioSeleccion.Fila> filas=new ArrayList<>();
     }
     private static String tipoCuenta(String banco,String producto) {
         if("efectivo".equals(banco))return "efectivo";
@@ -39,7 +41,8 @@ final class IntercambioLocal {
         }
     }
     private static String z(Cursor q,int i){return q.isNull(i)?"":q.getString(i);}
-    private static Actuales actuales(SQLiteDatabase db) {
+    private static Actuales actuales(SQLiteDatabase db) { return actuales(db,true); }
+    private static Actuales actuales(SQLiteDatabase db,boolean incluirMovimientos) {
         Actuales a=new Actuales();
         try(Cursor q=db.rawQuery("SELECT c.id,c.nombre,b.id,b.nombre,t.nombre,COALESCE(mc.moneda,'COP'),c.nombre_titular,"
                 +"(c.activa=1 AND t.activo=1 AND b.activo=1),COALESCE(si.monto_cent,0),si.fecha,"
@@ -56,27 +59,38 @@ final class IntercambioLocal {
                 }
                 if(!q.isNull(10) && q.getLong(8)==q.getLong(17) && Objects.equals(fecha,q.getString(18)))fecha=q.getString(19);
                 a.nombres.add(canonNombre(nombre));
-                if(tipo==null || !"COP".equals(q.getString(5)) || CatalogoLocal.esCredito(db,id)){
+                String moneda=q.getString(5);
+                String motivo=CatalogoLocal.esCredito(db,id)?"Tarjeta o cuenta de crédito":
+                    !"COP".equals(moneda)?"Moneda "+moneda+" no compatible":
+                    tipo==null?"Tipo de cuenta no compatible":null;
+                if(motivo!=null){
+                    a.catalogo.add(IntercambioSeleccion.Cuenta.incompatible(id,nombre,moneda,motivo));
                     a.incompatiblesCuenta.add(id);continue;
                 }
-                a.cuentas.put(id,mapa("id",id,"nombre",nombre,"entidad",entidad,"tipo",tipo,
+                Map<String,Object> cuenta=mapa("id",id,"nombre",nombre,"entidad",entidad,"tipo",tipo,
                     "moneda","COP","titular",z(q,6),"uso",uso,"activa",q.getInt(7)!=0,
-                    "saldoInicialCent",q.getLong(8),"fechaSaldoInicial",fecha));
+                    "saldoInicialCent",q.getLong(8),"fechaSaldoInicial",fecha);
+                a.catalogo.add(IntercambioSeleccion.Cuenta.validar(cuenta));
+                a.cuentas.put(id,cuenta);
             }
         }
+        if(!incluirMovimientos)return a;
         try(Cursor q=db.rawQuery("SELECT m.id,m.tipo,m.estado,m.fecha,m.monto_cent,m.cuenta_origen_id,m.cuenta_destino_id,"
-                +"m.motivo,cat.nombre,m.medio_legacy,m.contexto_personal,COALESCE(mm.moneda,'COP'),m.eliminado_ms "
+                +"m.motivo,cat.nombre,m.medio_legacy,m.contexto_personal,COALESCE(mm.moneda,'COP'),m.eliminado_ms,m.transferencia_id "
                 +"FROM movimientos m LEFT JOIN categorias cat ON cat.id=m.categoria_id "
                 +"LEFT JOIN monedas_movimientos mm ON mm.movimiento_id=m.id ORDER BY m.id",null)){
             while(q.moveToNext()){
                 String id=q.getString(0);
-                if(!q.isNull(12)){a.incompatiblesMov.add(id);continue;}
-                if(!"COP".equals(q.getString(11))){a.incompatiblesMov.add(id);a.movsNoExportables++;continue;}
+                if(!q.isNull(12)){a.incompatiblesMov.add(id);a.eliminados++;continue;}
                 String estado=q.getString(2);
-                a.movs.put(id,mapa("id",id,"tipo",q.getString(1),
+                Map<String,Object> movimiento=mapa("id",id,"tipo",q.getString(1),
                     "estado","completo".equals(estado)?"confirmado":"parcial".equals(estado)?"pendiente":estado,
                     "fecha",q.getString(3),"importeCent",q.getLong(4),"origenId",q.getString(5),"destinoId",q.getString(6),
-                    "concepto",z(q,7),"categoria",z(q,8),"medio",z(q,9),"contexto",z(q,10)));
+                    "concepto",z(q,7),"categoria",z(q,8),"medio",z(q,9),"contexto",z(q,10));
+                String moneda=q.getString(11);
+                a.filas.add(new IntercambioSeleccion.Fila(movimiento,moneda,q.getString(13)));
+                if(!"COP".equals(moneda)){a.incompatiblesMov.add(id);a.movsNoExportables++;continue;}
+                a.movs.put(id,movimiento);
             }
         }
         return a;
@@ -87,6 +101,17 @@ final class IntercambioLocal {
             if(!a.incompatiblesCuenta.isEmpty() || a.movsNoExportables>0)
                 throw new IllegalArgumentException("Hay cuentas o movimientos de tipo/moneda incompatible. No se omitirán datos: usa tu respaldo completo MDC y espera soporte para tarjetas, divisas u otros tipos.");
             return escribir(new Documento(new ArrayList<>(a.cuentas.values()),new ArrayList<>(a.movs.values())));
+        }
+    }
+    static List<IntercambioSeleccion.Cuenta> catalogoExportacion(Context c) {
+        synchronized(Registro.class){
+            return Collections.unmodifiableList(new ArrayList<>(actuales(Registro.db(c),false).catalogo));
+        }
+    }
+    static IntercambioSeleccion.Plan prepararExportacion(Context c,Set<String> seleccion) throws JSONException {
+        synchronized(Registro.class){
+            Actuales a=actuales(Registro.db(c));
+            return IntercambioSeleccion.preparar(a.catalogo,a.filas,a.eliminados,seleccion);
         }
     }
     static Vista previsualizar(Context c,Documento doc) {
