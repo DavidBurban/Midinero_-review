@@ -110,8 +110,21 @@ final class IntercambioLocal {
     }
     static IntercambioSeleccion.Plan prepararExportacion(Context c,Set<String> seleccion) throws JSONException {
         synchronized(Registro.class){
-            Actuales a=actuales(Registro.db(c));
-            return IntercambioSeleccion.preparar(a.catalogo,a.filas,a.eliminados,seleccion);
+            SQLiteDatabase db=Registro.db(c);
+            LocalDate corte=LocalDate.now(Registro.BOGOTA);
+            Actuales a=actuales(db);
+            IntercambioSeleccion.Plan p=IntercambioSeleccion.preparar(a.catalogo,a.filas,a.eliminados,seleccion);
+            Map<String,Long> locales=new LinkedHashMap<>();
+            try {
+                for(CuentasLocales.Saldo saldo:CuentasLocales.saldos(db,corte))
+                    if(seleccion.contains(saldo.id)&&"COP".equals(saldo.moneda)&&!saldo.credito)
+                        locales.put(saldo.id,saldo.total);
+            }catch(android.database.sqlite.SQLiteException ex){
+                // Si no se puede calcular el saldo local (p.ej. SUM fuera de rango),
+                // la comparación lo dice explícitamente; no adivina ni convierte.
+                locales.clear();
+            }
+            return p.conSaldos(locales,corte);
         }
     }
     static Vista previsualizar(Context c,Documento doc) {

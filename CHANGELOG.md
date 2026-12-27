@@ -1,5 +1,9 @@
 # Historial de Mi Dinero
 
+## Review 1.7.75.5 · compilación 89 (candidato)
+
+- Vista previa de saldo registrado Android y saldo reconstruible de los registros del JSON seleccionado al mismo corte civil en Colombia, con diferencia exacta sin ajuste. Excluye pendientes y confirmados posteriores al corte, advierte si el saldo local no se puede calcular, limita tamaño al destino Apple y protege sumas de 64 bits.
+
 ## Review 1.7.75 · compilación 88 (candidato)
 
 - Exportación selectiva Android ↔ Apple v1 con cuentas COP compatibles, lista de cuentas omitidas, conteos por motivo, exclusión completa de transferencia y comisiones vinculadas, vista previa obligatoria y comprobación de vigencia antes de escribir. No ajusta saldos ni altera registros locales. No migra crédito/USD; el JSON parcial no sustituye MDC cifrado.

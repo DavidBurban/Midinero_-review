@@ -51,19 +51,26 @@ final class IntercambioSeleccion {
         final List<Cuenta> incluidas,omitidas;
         final Map<String,Integer> motivos,omitidosPorCuenta;
         final int totalActivos,eliminados,gruposOmitidos;
+        final IntercambioSaldos.Vista saldos;
         Plan(Documento doc,String json,String huella,Set<String> sel,List<Cuenta> incl,List<Cuenta> omit,
-             Map<String,Integer> mot,Map<String,Integer> porCuenta,int total,int eliminados,int grupos){
+             Map<String,Integer> mot,Map<String,Integer> porCuenta,int total,int eliminados,int grupos,IntercambioSaldos.Vista saldos){
             documento=doc;this.json=json;this.huella=huella;
             seleccion=Collections.unmodifiableSet(new LinkedHashSet<>(sel));
             incluidas=Collections.unmodifiableList(new ArrayList<>(incl));
             omitidas=Collections.unmodifiableList(new ArrayList<>(omit));
             motivos=Collections.unmodifiableMap(new LinkedHashMap<>(mot));
             omitidosPorCuenta=Collections.unmodifiableMap(new LinkedHashMap<>(porCuenta));
-            totalActivos=total;this.eliminados=eliminados;gruposOmitidos=grupos;
+            totalActivos=total;this.eliminados=eliminados;gruposOmitidos=grupos;this.saldos=saldos;
         }
         int movimientosOmitidos(){return totalActivos-documento.movimientos.size();}
         boolean parcial(){return !omitidas.isEmpty()||movimientosOmitidos()>0;}
-        boolean mismo(Plan p){return seleccion.equals(p.seleccion)&&huella.equals(p.huella)&&json.equals(p.json);}
+        boolean mismo(Plan p){
+            return seleccion.equals(p.seleccion)&&huella.equals(p.huella)&&json.equals(p.json)&&Objects.equals(saldos,p.saldos);
+        }
+        Plan conSaldos(Map<String,Long> locales,java.time.LocalDate corte){
+            return new Plan(documento,json,huella,seleccion,incluidas,omitidas,motivos,omitidosPorCuenta,
+                totalActivos,eliminados,gruposOmitidos,IntercambioSaldos.calcular(documento,locales,corte));
+        }
     }
 
     static Plan preparar(List<Cuenta> catalogo,List<Fila> filas,int eliminados,Set<String> seleccion) throws JSONException {
@@ -127,9 +134,15 @@ final class IntercambioSeleccion {
                 if(b!=null&&!b.equals(a)&&cuentas.containsKey(b))porCuenta.merge(b,1,Integer::sum);
             }
         }
+        limiteApple(cuentas.size(),movs.size());
         Documento doc=new Documento(new ArrayList<>(cuentas.values()),movs);
         String json=escribir(doc); // validación completa de tamaño, IDs y estructura antes de confirmar
-        return new Plan(doc,json,huella(catalogo,filas,eliminados),seleccion,incluidas,omitidas,motivos,porCuenta,filas.size(),eliminados,grupos);
+        return new Plan(doc,json,huella(catalogo,filas,eliminados),seleccion,incluidas,omitidas,motivos,porCuenta,filas.size(),eliminados,grupos,null);
+    }
+    static void limiteApple(int cuentas,int movimientos){
+        // La contraparte Apple v1 acepta hasta 5.000 cuentas y 50.000 movimientos por documento.
+        if(cuentas>5000||movimientos>50000)
+            throw new IllegalArgumentException("Apple admite hasta 5.000 cuentas y 50.000 movimientos por archivo v1; elige menos cuentas. El destino también tiene un límite de registros existentes. No se truncará la selección.");
     }
     private static String motivo(Fila f,Map<String,Map<String,Object>> cuentas) {
         if(!"COP".equals(f.moneda))return OTRA_MONEDA;
@@ -179,12 +192,16 @@ final class IntercambioSeleccion {
             .append(" activos (").append(p.movimientosOmitidos()).append(" omitidos).\n");
         if(p.eliminados>0)s.append("Historial eliminado fuera del formato: ").append(p.eliminados).append(".\n");
         s.append("\nCUENTAS QUE IRÁN EN EL ARCHIVO\n");
+        if(p.saldos!=null)s.append("Comparación al ").append(p.saldos.corte)
+            .append(" (fecha civil de Colombia). Solo los movimientos confirmados hasta este corte cuentan para los saldos.\n");
         for(Cuenta c:p.incluidas){
             s.append("• ").append(c.nombre);
             int n=p.omitidosPorCuenta.getOrDefault(c.id,0);
             if(n>0)s.append(" · ").append(n).append(" movimiento(s) de esta cuenta omitido(s)");
             s.append("\n");
+            if(p.saldos!=null)s.append(IntercambioSaldos.detalle(p.saldos.cuentas.get(c.id)));
         }
+        if(p.saldos!=null)s.append("\nLos saldos reconstruidos representan únicamente las cuentas y movimientos del archivo a ese corte; no incluyen lo que ya exista en el destino. Son registros locales, no saldos bancarios verificados. La diferencia no crea cobro, ajuste ni transferencia.\n");
         if(!p.omitidas.isEmpty()){
             s.append("\nCUENTAS QUE NO SE EXPORTARÁN\n");
             for(Cuenta c:p.omitidas)s.append("• ").append(c.nombre).append(" (").append(c.moneda).append(") · ").append(c.motivo).append("\n");
