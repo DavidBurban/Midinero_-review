@@ -271,6 +271,9 @@ final class NegocioReviewUi {
         texto(cuerpo,"Los nombres de clientes se guardan en este teléfono; comparte solo con quien corresponda.");
         AlertDialog ventana=mostrar("Comprobantes internos · últimos 100",cuerpo);
         boton(cuerpo,"Nueva venta o servicio",()->{ventana.dismiss(); nuevoComprobante();});
+        if(NegocioLocal.hayPedidos(host))boton(cuerpo,"Pedidos de varios productos y servicios",()->{
+            ventana.dismiss();new PedidoReviewUi(host,dialogo,mostrarMonto).abrir();
+        });
         for(NegocioLocal.Comprobante c:NegocioLocal.comprobantes(host))
             boton(cuerpo,c.codigo()+" · "+c.fecha+" · "+c.cliente+" · "+monto(c.total),
                 ()->{ventana.dismiss(); detalleComprobante(c);});
@@ -539,6 +542,10 @@ final class NegocioReviewUi {
     }
 
     private void detalleVenta(NegocioLocal.Venta venta) {
+        if(NegocioLocal.hayPedidos(host)){
+            NegocioLocal.Pedido pedido=NegocioLocal.pedidoVenta(Registro.db(host),venta.id);
+            if(pedido!=null){new PedidoReviewUi(host,dialogo,mostrarMonto).detalle(pedido);return;}
+        }
         LinearLayout cuerpo=cuerpo();
         ArrayList<NegocioLocal.Vinculo> cobros=NegocioLocal.cobros(host,venta);
         long recibido=0;

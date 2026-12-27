@@ -1,5 +1,9 @@
 # Historial de Mi Dinero
 
+## Review 1.7.76 · compilación 90 (candidato)
+
+- Pedidos internos de 2–20 líneas de productos o servicios, con cliente, total y cobro único confirmado o pendiente/abono; stock por lote transaccional, historial idempotente y conciliación de importe/fecha/cuenta original. Comparte texto solo por elección del usuario. No es factura fiscal, no realiza transferencias ni devoluciones automáticas.
+
 ## Review 1.7.75.5 · compilación 89 (candidato)
 
 - Vista previa de saldo registrado Android y saldo reconstruible de los registros del JSON seleccionado al mismo corte civil en Colombia, con diferencia exacta sin ajuste. Excluye pendientes y confirmados posteriores al corte, advierte si el saldo local no se puede calcular, limita tamaño al destino Apple y protege sumas de 64 bits.

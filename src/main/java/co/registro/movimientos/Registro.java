@@ -1448,6 +1448,109 @@ final class Registro {
         return resultado;
     }
 
+    /** Pedido de varias líneas: una venta y como máximo un ingreso por pago confirmado. */
+    static synchronized NegocioLocal.Pedido guardarPedidoAgrupado(Context contexto,String token,String cliente,
+            java.util.List<PedidoAgrupado.Linea> lineas,long importe,String modo,String cuenta,String existente){
+        validarModuloPedido(contexto,token);
+        cliente=ComprobanteVenta.texto(cliente,80,"el nombre del cliente");
+        lineas=java.util.Collections.unmodifiableList(new ArrayList<>(lineas));
+        long total=PedidoAgrupado.total(lineas,true);
+        ComprobanteVenta.pago(importe,total,modo);
+        if("pendiente".equals(modo))cuenta=null;
+        if(!"existente".equals(modo))existente=null;
+        String huella=PedidoAgrupado.huella(cliente,lineas,importe,modo,cuenta,existente);
+        LocalDate fecha=LocalDate.now(BOGOTA);
+        SQLiteDatabase db=db(contexto);NegocioLocal.Pedido resultado;boolean creado=false;
+        db.beginTransaction();
+        try{
+            resultado=resultadoOperacionPedido(db,token,"pedido",huella);
+            if(resultado==null){
+                if(NegocioLocal.pedido(db,token)!=null)throw new IllegalStateException("El pedido ya existe. Revisa su historial.");
+                if(mesCerrado(contexto,YearMonth.from(fecha)))throw new IllegalStateException("El mes está cerrado.");
+                NegocioLocal.reservarOperacionPedido(db,token,"pedido",huella,importe,fecha.toString(),cuenta);
+                ContentValues venta=new ContentValues();venta.put("referencia","Pedido interno "+token.substring(0,8));
+                venta.put("fecha",fecha.toString());venta.put("total_cent",total);
+                long ventaId=db.insertOrThrow("negocio_ventas",null,venta);
+                int pos=0;
+                for(PedidoAgrupado.Linea l:lineas){
+                    Long salidaId=null;
+                    if(!l.servicio()){
+                        ContentValues salida=new ContentValues();salida.put("lote_id",l.loteId);
+                        salida.put("fecha",fecha.toString());salida.put("unidades",l.cantidad);
+                        salidaId=db.insertOrThrow("negocio_salidas",null,salida);
+                    }
+                    ContentValues fila=new ContentValues();fila.put("venta_id",ventaId);fila.put("posicion",++pos);
+                    fila.put("clave_linea",l.clave);fila.put("clase",l.servicio()?"servicio":"producto");
+                    fila.put("concepto",l.concepto);fila.put("cantidad",l.cantidad);fila.put("precio_cent",l.precioCent);
+                    fila.put("lote_id",l.loteId);fila.put("salida_id",salidaId);
+                    db.insertOrThrow("negocio_pedido_lineas",null,fila);
+                }
+                // No se registra un ingreso por línea. Se conserva un único cobro real para toda la venta.
+                String mov="pendiente".equals(modo)?null:ingresoComprobante(db,fecha,importe,modo,cuenta,existente,
+                    "Pedido interno "+token.substring(0,8),PedidoAgrupado.soloServicios(lineas),token);
+                if(mov!=null)vincularIngresoComprobante(db,ventaId,mov,importe);
+                ContentValues cabecera=new ContentValues();cabecera.put("venta_id",ventaId);cabecera.put("token",token);
+                cabecera.put("cliente",cliente);cabecera.put("cantidad_lineas",lineas.size());cabecera.put("movimiento_original_id",mov);
+                db.insertOrThrow("negocio_pedidos",null,cabecera);
+                NegocioLocal.finalizarOperacionPedido(db,token,ventaId,mov);
+                resultado=NegocioLocal.pedido(db,token);
+                if(resultado==null)throw new IllegalStateException("No se pudo verificar el pedido.");
+                creado=true;
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        if(creado)avisar(contexto);
+        return resultado;
+    }
+    static synchronized NegocioLocal.Pedido guardarAbonoPedido(Context contexto,String token,long ventaId,long importe,
+            String modo,String cuenta,String existente){
+        validarModuloPedido(contexto,token);
+        if("pendiente".equals(modo))throw new IllegalArgumentException("El abono requiere dinero realmente recibido.");
+        ComprobanteVenta.pago(importe,ComprobanteVenta.LIMITE_CENT,modo);
+        if(!"existente".equals(modo))existente=null;
+        String huella=ComprobanteVenta.huella("abono-pedido",Long.toString(ventaId),Long.toString(importe),modo,cuenta,existente);
+        LocalDate fecha=LocalDate.now(BOGOTA);
+        SQLiteDatabase db=db(contexto);NegocioLocal.Pedido resultado;boolean creado=false;
+        db.beginTransaction();
+        try{
+            resultado=resultadoOperacionPedido(db,token,"abono",huella);
+            if(resultado==null){
+                resultado=NegocioLocal.pedidoVenta(db,ventaId);
+                if(resultado==null)throw new IllegalArgumentException("No existe el pedido.");
+                if(mesCerrado(contexto,YearMonth.from(fecha)))throw new IllegalStateException("El mes está cerrado.");
+                NegocioLocal.CobroPedido cobros=NegocioLocal.cobroPedido(contexto,resultado);
+                if(cobros.invalidados>0)throw new IllegalStateException("Hay cobros vinculados no vigentes. Revisa los movimientos originales; no se creará otro ingreso.");
+                java.math.BigInteger restante=java.math.BigInteger.valueOf(resultado.total).subtract(cobros.recibido);
+                if(restante.signum()<=0||restante.compareTo(java.math.BigInteger.valueOf(ComprobanteVenta.LIMITE_CENT))>0)
+                    throw new IllegalArgumentException("No hay un saldo pendiente válido en el pedido.");
+                long pendiente=restante.longValue();
+                ComprobanteVenta.pago(importe,pendiente,modo);
+                NegocioLocal.reservarOperacionPedido(db,token,"abono",huella,importe,fecha.toString(),cuenta);
+                String mov=ingresoComprobante(db,fecha,importe,modo,cuenta,existente,
+                    "Abono pedido "+resultado.codigo(),PedidoAgrupado.soloServicios(NegocioLocal.lineasPedido(contexto,resultado)),token);
+                vincularIngresoComprobante(db,ventaId,mov,importe);
+                NegocioLocal.finalizarOperacionPedido(db,token,ventaId,mov);
+                creado=true;
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        if(creado)avisar(contexto);
+        return resultado;
+    }
+    private static void validarModuloPedido(Context contexto,String token){
+        validarModuloComprobante(contexto,token);
+        if(!NegocioLocal.hayPedidos(contexto))throw new IllegalStateException("Los pedidos agrupados no están disponibles.");
+    }
+    private static NegocioLocal.Pedido resultadoOperacionPedido(SQLiteDatabase db,String token,String tipo,String huella){
+        NegocioLocal.OperacionComprobante op=NegocioLocal.operacionPedido(db,token);
+        if(op==null)return null;
+        if(!op.tipo.equals(tipo)||!op.huella.equals(huella))throw new IllegalArgumentException("Esta operación se usó con datos distintos. No se repetirá.");
+        if(op.ventaId==null)throw new IllegalStateException("Revisa la operación anterior; no se duplicará.");
+        NegocioLocal.Pedido p=NegocioLocal.pedidoVenta(db,op.ventaId);
+        if(p==null)throw new IllegalStateException("No se pudo recuperar el pedido anterior.");
+        return p;
+    }
+
     private static void validarModuloComprobante(Context contexto,String token) {
         if(!CanalApp.esPruebas(contexto) || !NegocioLocal.hayComprobantes(contexto))
             throw new IllegalStateException("Los comprobantes todavía no están disponibles.");

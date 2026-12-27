@@ -44,7 +44,7 @@ class Privacidad(unittest.TestCase):
         self.assertIn('vosk-model-small-es-0.42',l)
     def test_sin_cambios_esquema_y_variantes(self):
         g=(R/'build.gradle').read_text()
-        self.assertIn('versionCode = pruebasIndependientes ? 89 : 54',g)
+        self.assertIn('versionCode = pruebasIndependientes ? 90 : 54',g)
         self.assertIn('versionName \'1.7.10\'',g)
         self.assertIn('minSdk 29',g)
         self.assertIn('applicationIdSuffix = pruebasIndependientes ? \' .prueba.independiente\''.replace("' .","'."),g)

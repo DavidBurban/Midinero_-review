@@ -139,6 +139,95 @@ final class NegocioLocal {
         }
     }
 
+    static final class Pedido {
+        final long ventaId,total;
+        final int cantidadLineas;
+        final String token,cliente,fecha;
+        Pedido(Cursor q){
+            ventaId=q.getLong(0);token=q.getString(1);cliente=q.getString(2);
+            cantidadLineas=q.getInt(3);fecha=q.getString(4);total=q.getLong(5);
+        }
+        String codigo(){return token.substring(0,8).toUpperCase(java.util.Locale.ROOT);}
+    }
+    private static final String PEDIDOS_SQL="SELECT p.venta_id,p.token,p.cliente,p.cantidad_lineas,v.fecha,v.total_cent "
+        +"FROM negocio_pedidos p JOIN negocio_ventas v ON v.id=p.venta_id";
+    static boolean hayPedidos(Context c){
+        if(!hayComprobantes(c))return false;
+        try(Cursor q=Registro.db(c).rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='negocio_pedidos'",null)){
+            return q.moveToFirst();
+        }
+    }
+    static Pedido pedido(SQLiteDatabase db,String token){
+        try(Cursor q=db.rawQuery(PEDIDOS_SQL+" WHERE p.token=?",new String[]{token})){
+            return q.moveToFirst()?new Pedido(q):null;
+        }
+    }
+    static Pedido pedidoVenta(SQLiteDatabase db,long ventaId){
+        try(Cursor q=db.rawQuery(PEDIDOS_SQL+" WHERE p.venta_id=?",id(ventaId))){
+            return q.moveToFirst()?new Pedido(q):null;
+        }
+    }
+    static ArrayList<Pedido> pedidos(Context c){
+        ArrayList<Pedido> resultado=new ArrayList<>();
+        try(Cursor q=Registro.db(c).rawQuery(PEDIDOS_SQL+" ORDER BY v.id DESC LIMIT 100",null)){
+            while(q.moveToNext())resultado.add(new Pedido(q));
+        }
+        return resultado;
+    }
+    static ArrayList<PedidoAgrupado.Linea> lineasPedido(Context c,Pedido pedido){
+        ArrayList<PedidoAgrupado.Linea> resultado=new ArrayList<>();
+        try(Cursor q=Registro.db(c).rawQuery("SELECT lote_id,concepto,cantidad,precio_cent FROM negocio_pedido_lineas "
+                +"WHERE venta_id=? ORDER BY posicion",id(pedido.ventaId))){
+            while(q.moveToNext())resultado.add(new PedidoAgrupado.Linea(q.isNull(0)?null:q.getLong(0),q.getString(1),q.getLong(2),q.getLong(3)));
+        }
+        return resultado;
+    }
+    static OperacionComprobante operacionPedido(SQLiteDatabase db,String token){
+        try(Cursor q=db.rawQuery("SELECT tipo,huella,venta_id,movimiento_id FROM negocio_operaciones_pedido WHERE token=?",new String[]{token})){
+            return q.moveToFirst()?new OperacionComprobante(q):null;
+        }
+    }
+    static void reservarOperacionPedido(SQLiteDatabase db,String token,String tipo,String huella,long importe,String fecha,String cuenta){
+        ContentValues v=new ContentValues();v.put("token",token);v.put("tipo",tipo);v.put("huella",huella);
+        v.put("importe_cent",importe);v.put("fecha",fecha);v.put("cuenta_id",cuenta);
+        db.insertOrThrow("negocio_operaciones_pedido",null,v);
+    }
+    static void finalizarOperacionPedido(SQLiteDatabase db,String token,long ventaId,String movimientoId){
+        ContentValues v=new ContentValues();v.put("venta_id",ventaId);v.put("movimiento_id",movimientoId);
+        if(db.update("negocio_operaciones_pedido",v,"token=?",new String[]{token})!=1)
+            throw new IllegalStateException("No se pudo confirmar la operación del pedido.");
+    }
+    static final class CobroPedido {
+        final ArrayList<Vinculo> vinculos;
+        final BigInteger recibido;
+        final int invalidados;
+        CobroPedido(ArrayList<Vinculo> v){
+            vinculos=v;BigInteger total=BigInteger.ZERO;int invalidos=0;
+            for(Vinculo n:v)if(n.vigente)total=total.add(BigInteger.valueOf(n.monto));else invalidos++;
+            recibido=total;invalidados=invalidos;
+        }
+    }
+    static CobroPedido cobroPedido(Context c,Pedido p){
+        SQLiteDatabase db=Registro.db(c);ArrayList<Vinculo> vinculos=new ArrayList<>();
+        HashMap<String,Boolean> creditos=new HashMap<>();
+        // Reconciliación conservadora: importe, fecha y cuenta deben seguir coincidiendo exactamente con la operación.
+        try(Cursor q=db.rawQuery("SELECT m.id,m.tipo,m.fecha,m.motivo,n.cent,v.cuenta_destino_id,m.monto_cent,"
+                +"o.fecha,o.importe_cent,o.cuenta_id FROM negocio_cobros n JOIN movimientos m ON m.id=n.movimiento_id "
+                +"LEFT JOIN negocio_cobros_vigentes v ON v.venta_id=n.venta_id AND v.movimiento_id=n.movimiento_id "
+                +"LEFT JOIN negocio_operaciones_pedido o ON o.venta_id=n.venta_id AND o.movimiento_id=n.movimiento_id "
+                +"WHERE n.venta_id=? ORDER BY m.fecha DESC,m.id",id(p.ventaId))){
+            while(q.moveToNext()){
+                String cuenta=q.getString(5);
+                boolean vigente=cuenta!=null&&!q.isNull(7)&&!q.isNull(8)&&!q.isNull(9)
+                    &&q.getLong(4)==q.getLong(6)&&q.getLong(4)==q.getLong(8)
+                    &&q.getString(2).equals(q.getString(7))&&cuenta.equals(q.getString(9))
+                    &&q.getString(2).compareTo(dia())<=0&&!creditos.computeIfAbsent(cuenta,x->CatalogoLocal.esCredito(db,x));
+                vinculos.add(new Vinculo(q,vigente));
+            }
+        }
+        return new CobroPedido(vinculos);
+    }
+
     static ArrayList<MovimientoNegocio> ingresosCoincidentes(SQLiteDatabase db,String cuenta,long total,String fecha) {
         ArrayList<MovimientoNegocio> lista=new ArrayList<>();
         try(Cursor q=db.rawQuery("SELECT m.id,m.tipo,m.fecha,m.motivo,m.monto_cent FROM negocio_mov_valido m "
@@ -146,6 +235,7 @@ final class NegocioLocal {
                 + "AND NOT EXISTS(SELECT 1 FROM negocio_cobros n WHERE n.movimiento_id=m.id) "
                 + "AND NOT EXISTS(SELECT 1 FROM negocio_comprobantes c WHERE c.movimiento_original_id=m.id) "
                 + "AND NOT EXISTS(SELECT 1 FROM negocio_operaciones_comprobante o WHERE o.movimiento_id=m.id) "
+                + "AND NOT EXISTS(SELECT 1 FROM negocio_operaciones_pedido o WHERE o.movimiento_id=m.id) "
                 + "ORDER BY m.id LIMIT 100",new String[]{cuenta,fecha,Long.toString(total)})) {
             while(q.moveToNext()) lista.add(new MovimientoNegocio(q));
         }
@@ -272,6 +362,8 @@ final class NegocioLocal {
 
     static void vincularCobro(Context c, Venta venta, MovimientoNegocio movimiento, long cent) {
         SQLiteDatabase db=Registro.db(c);
+        if(hayPedidos(c)&&pedidoVenta(db,venta.id)!=null)
+            throw new IllegalArgumentException("Usa Registrar abono en el pedido agrupado.");
         db.beginTransaction();
         try {
             try (Cursor q=db.rawQuery("SELECT cuenta_destino_id FROM negocio_mov_valido WHERE id=? AND fecha<=? "
@@ -287,6 +379,8 @@ final class NegocioLocal {
     }
 
     static void quitarCobro(Context c, Venta venta, Vinculo vinculo) {
+        if(hayPedidos(c)&&pedidoVenta(Registro.db(c),venta.id)!=null)
+            throw new IllegalArgumentException("El cobro del pedido conserva su historial.");
         Registro.db(c).delete("negocio_cobros","venta_id=? AND movimiento_id=?",
             new String[]{Long.toString(venta.id),vinculo.id});
     }
