@@ -15,7 +15,7 @@ final class BaseLocal extends SQLiteOpenHelper {
         "005_v15_presupuestos_reglas.sql", "006_catalogo_monedas_gmf.sql",
         "007_cuentas_rapidas.sql", "008_gestion_cuentas.sql", "009_naturaleza_cuentas_gmf.sql",
         "010_entidades_perfil_gmf.sql", "011_alcancias.sql", "012_uvt_2027.sql", "013_titularidad_gmf.sql", "014_etiquetas.sql", "015_recurrencias.sql", "016_periodos_presupuesto.sql", "017_listas_movimientos.sql",
-        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql", "020_datos_publicos.sql", "021_organizacion_movimientos.sql", "022_detalle_financiero.sql", "023_trazabilidad_review.sql", "024_auditoria.sql", "025_tanda_calidad.sql", "026_tanda_credito.sql", "027_seguimiento_local.sql", "028_negocio_revision.sql", "029_operacion_local.sql", "032_tanda_analitica.sql", "034_fichas_tarjeta.sql", "035_ciclos_tarjeta.sql", "036_comprobantes_negocio.sql", "037_abonos_comprobantes.sql", "038_intercambio_cuentas_meta.sql", "039_pedidos_agrupados.sql"
+        "018_catalogo_categorias.sql", "019_uvt_dian_local.sql", "020_datos_publicos.sql", "021_organizacion_movimientos.sql", "022_detalle_financiero.sql", "023_trazabilidad_review.sql", "024_auditoria.sql", "025_tanda_calidad.sql", "026_tanda_credito.sql", "027_seguimiento_local.sql", "028_negocio_revision.sql", "029_operacion_local.sql", "032_tanda_analitica.sql", "034_fichas_tarjeta.sql", "035_ciclos_tarjeta.sql", "036_comprobantes_negocio.sql", "037_abonos_comprobantes.sql", "038_intercambio_cuentas_meta.sql", "039_pedidos_agrupados.sql", "040_perfil_cuentas.sql"
     };
     static final int VERSION = MIGRACIONES.length;
     static int version(Context contexto) { return CanalApp.esPruebas(contexto) ? VERSION : 21; }

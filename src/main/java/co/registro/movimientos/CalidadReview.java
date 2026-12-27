@@ -40,6 +40,7 @@ final class CalidadReview {
             + (version >= 22 ? "• Repartos por categoría y vínculos de reembolso.\n" : "")
             + (version >= esquemaCalidad ? "• Sesiones de cuadre, correcciones vinculadas y clasificación de consumo.\n" :
                 "• Sin sesiones de cuadre, correcciones vinculadas ni clasificación esencial/opcional.\n")
+            + (version >= 37 ? "• Clasificación explícita de cuentas para separar perfiles.\n" : "")
             + (version >= 36 ? "• Pedidos agrupados, líneas, salidas y operaciones de cobro histórico.\n" : "")
             + "Un campo disponible puede estar vacío. Los permisos, el modelo de voz y los datos externos "
             + "a la base no se recuperan con este archivo.";

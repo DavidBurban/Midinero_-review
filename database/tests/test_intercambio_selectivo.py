@@ -21,7 +21,7 @@ class IntercambioSelectivo(unittest.TestCase):
         self.assertIn('setMultiChoiceItems(nombres,marcas',src)
         self.assertIn('Vista previa · exportar ',src)
         self.assertIn('"Guardar JSON parcial"',src)
-        self.assertIn('MiDinero-intercambio-"+(plan.parcial()?"parcial-',src)
+        self.assertIn('MiDinero-intercambio-"+(perfil==null?"":perfil+"-")+(plan.parcial()?"parcial-',src)
         proc=src.split('private void procesarIntercambio(',1)[1].split('private void confirmarIntercambio',1)[0]
         self.assertLess(proc.index('if(!preparada.mismo(actual))'),proc.index('openOutputStream'))
         self.assertIn('if(exportar && preparada==null)',proc)

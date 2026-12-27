@@ -1,5 +1,14 @@
 # Historial de Mi Dinero
 
+## Review 1.7.77 · compilación 92 (candidato)
+
+- Clasificación manual de cuentas COP compatibles Personal/Negocio/Sin clasificar, sin tocar saldos ni movimientos. Exportación guiada excluye toda cuenta mixta/ambigua, sin clasificar o de otro perfil, y transferencias cruzadas con su comisión. Vista previa de omisiones y saldos; fuente intacta.
+
+## Review 1.7.76.5 · compilación 91 (candidato)
+
+- Importación v1 presenta saldo reconstruido del archivo, saldo local previo, apertura nueva, impacto nuevo confirmado y saldo proyectado por cuenta. Reimportar idénticos no modifica saldo; revalida y comprueba campos y saldo dentro de la transacción o revierte todo.
+- Historial offline en Ajustes → Detalles de la app: registra fecha confirmada de publicación de Releases firmados conocidos y distingue candidato instalado.
+
 ## Review 1.7.76 · compilación 90 (candidato)
 
 - Pedidos internos de 2–20 líneas de productos o servicios, con cliente, total y cobro único confirmado o pendiente/abono; stock por lote transaccional, historial idempotente y conciliación de importe/fecha/cuenta original. Comparte texto solo por elección del usuario. No es factura fiscal, no realiza transferencias ni devoluciones automáticas.

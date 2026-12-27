@@ -14,12 +14,18 @@ final class IntercambioLocal {
     static final class Vista {
         final Documento doc;
         final int cuentasNuevas,cuentasIguales,movimientosNuevos,movimientosIguales;
-        Vista(Documento d,int cn,int ci,int mn,int mi){
-            doc=d;cuentasNuevas=cn;cuentasIguales=ci;movimientosNuevos=mn;movimientosIguales=mi;
+        final Set<String> nuevasC,nuevosM,mesesCerrados;
+        final String huella;
+        final IntercambioImportacionSaldos.Vista saldos;
+        Vista(Documento d,Set<String> cn,Set<String> mn,Set<String> cerrados,String huella,IntercambioImportacionSaldos.Vista saldos){
+            doc=d;nuevasC=Collections.unmodifiableSet(new LinkedHashSet<>(cn));nuevosM=Collections.unmodifiableSet(new LinkedHashSet<>(mn));
+            cuentasNuevas=cn.size();cuentasIguales=d.cuentas.size()-cuentasNuevas;movimientosNuevos=mn.size();movimientosIguales=d.movimientos.size()-movimientosNuevos;
+            mesesCerrados=Collections.unmodifiableSet(new TreeSet<>(cerrados));this.huella=huella;this.saldos=saldos;
         }
-        boolean mismaCantidad(Vista v) {
-            return cuentasNuevas==v.cuentasNuevas && cuentasIguales==v.cuentasIguales
-                && movimientosNuevos==v.movimientosNuevos && movimientosIguales==v.movimientosIguales;
+        boolean mismaVista(Vista v){
+            return nuevasC.equals(v.nuevasC)&&nuevosM.equals(v.nuevosM)&&mesesCerrados.equals(v.mesesCerrados)
+                &&huella.equals(v.huella)&&saldos.equals(v.saldos)
+                &&doc.cuentas.equals(v.doc.cuentas)&&doc.movimientos.equals(v.doc.movimientos);
         }
     }
     private static final class Actuales {
@@ -46,10 +52,10 @@ final class IntercambioLocal {
         Actuales a=new Actuales();
         try(Cursor q=db.rawQuery("SELECT c.id,c.nombre,b.id,b.nombre,t.nombre,COALESCE(mc.moneda,'COP'),c.nombre_titular,"
                 +"(c.activa=1 AND t.activo=1 AND b.activo=1),COALESCE(si.monto_cent,0),si.fecha,"
-                +"x.nombre,x.entidad,x.tipo,x.uso,x.alias_local,x.entidad_local,x.tipo_local,x.saldo_local_cent,x.fecha_local,x.fecha_portable "
+                +"x.nombre,x.entidad,x.tipo,COALESCE(pc.uso,x.uso),x.alias_local,x.entidad_local,x.tipo_local,x.saldo_local_cent,x.fecha_local,x.fecha_portable "
                 +"FROM cuentas c JOIN tipos_cuenta t ON c.tipo_id=t.id JOIN bancos b ON t.banco_id=b.id "
                 +"LEFT JOIN monedas_cuentas mc ON mc.cuenta_id=c.id LEFT JOIN cuentas_saldo_inicial si ON si.cuenta_id=c.id "
-                +"LEFT JOIN intercambio_cuentas_meta x ON x.cuenta_id=c.id ORDER BY c.id",null)){
+                +"LEFT JOIN intercambio_cuentas_meta x ON x.cuenta_id=c.id LEFT JOIN perfil_cuentas pc ON pc.cuenta_id=c.id ORDER BY c.id",null)){
             while(q.moveToNext()){
                 String id=q.getString(0),alias=q.getString(1),entidad=q.getString(3),producto=q.getString(4),tipo=tipoCuenta(q.getString(2),producto);
                 String nombre=entidad+" · "+producto+("Principal".equals(alias)?"":" · "+alias);
@@ -108,12 +114,30 @@ final class IntercambioLocal {
             return Collections.unmodifiableList(new ArrayList<>(actuales(Registro.db(c),false).catalogo));
         }
     }
+    static void clasificarCuenta(Context c,String id,String uso) {
+        if(!CanalApp.esPruebas(c)||!IntercambioPerfil.usoValido(uso))throw new IllegalArgumentException("Clasificación inválida.");
+        synchronized(Registro.class){
+            SQLiteDatabase db=Registro.db(c);
+            android.content.ContentValues v=new android.content.ContentValues();
+            v.put("cuenta_id",id);v.put("uso",uso);
+            if(db.insertWithOnConflict("perfil_cuentas",null,v,SQLiteDatabase.CONFLICT_REPLACE)==-1)
+                throw new IllegalStateException("No se pudo guardar la clasificación.");
+        }
+    }
     static IntercambioSeleccion.Plan prepararExportacion(Context c,Set<String> seleccion) throws JSONException {
+        return prepararExportacion(c,seleccion,null);
+    }
+    static IntercambioSeleccion.Plan prepararExportacion(Context c,Set<String> seleccion,String perfil) throws JSONException {
         synchronized(Registro.class){
             SQLiteDatabase db=Registro.db(c);
             LocalDate corte=LocalDate.now(Registro.BOGOTA);
             Actuales a=actuales(db);
-            IntercambioSeleccion.Plan p=IntercambioSeleccion.preparar(a.catalogo,a.filas,a.eliminados,seleccion);
+            List<IntercambioSeleccion.Cuenta> catalogo=a.catalogo;
+            if(perfil!=null){
+                IntercambioPerfil.Resultado r=IntercambioPerfil.seleccionar(a.catalogo,a.filas,perfil);
+                catalogo=r.catalogo;seleccion=r.ids;
+            }
+            IntercambioSeleccion.Plan p=IntercambioSeleccion.preparar(catalogo,a.filas,a.eliminados,seleccion);
             Map<String,Long> locales=new LinkedHashMap<>();
             try {
                 for(CuentasLocales.Saldo saldo:CuentasLocales.saldos(db,corte))
@@ -128,30 +152,62 @@ final class IntercambioLocal {
         }
     }
     static Vista previsualizar(Context c,Documento doc) {
-        synchronized(Registro.class){return plan(actuales(Registro.db(c)),doc);}
+        if(!CanalApp.esPruebas(c))throw new IllegalStateException("Intercambio no disponible.");
+        synchronized(Registro.class){
+            SQLiteDatabase db=Registro.db(c);
+            return plan(db,actuales(db),doc,LocalDate.now(Registro.BOGOTA));
+        }
     }
-    private static Vista plan(Actuales a,Documento d){
-        int cn=0,ci=0,mn=0,mi=0;
+    private static Set<String> mesesCerrados(SQLiteDatabase db){
+        Set<String> cerrados=new TreeSet<>();
+        try(Cursor q=db.rawQuery("SELECT mes FROM meses_cerrados ORDER BY mes",null)){
+            while(q.moveToNext())cerrados.add(q.getString(0));
+        }
+        return cerrados;
+    }
+    private static Map<String,Long> saldosImportacion(SQLiteDatabase db,Set<String> ids,LocalDate corte){
+        Map<String,Long> resultado=new LinkedHashMap<>();
+        for(CuentasLocales.Saldo saldo:CuentasLocales.saldos(db,corte))
+            if(ids.contains(saldo.id)&&"COP".equals(saldo.moneda)&&!saldo.credito)resultado.put(saldo.id,saldo.total);
+        return resultado;
+    }
+    private static Set<String> idsCuentas(Documento d){
+        Set<String> ids=new LinkedHashSet<>();for(Map<String,Object> c:d.cuentas)ids.add(s(c,"id"));return ids;
+    }
+    private static Vista plan(SQLiteDatabase db,Actuales a,Documento d,LocalDate corte){
+        Set<String> nuevasC=new LinkedHashSet<>(),nuevosM=new LinkedHashSet<>(),cerrados=mesesCerrados(db);
         for(Map<String,Object> c:d.cuentas){
             String id=s(c,"id"),nombre=canonNombre(s(c,"nombre"));
             Map<String,Object> v=a.cuentas.get(id);
-            if(a.incompatiblesCuenta.contains(id) || v!=null&&!v.equals(c))
+            if(a.incompatiblesCuenta.contains(id)||v!=null&&!v.equals(c))
                 throw new IllegalArgumentException("Una cuenta con el mismo ID tiene datos distintos. No se importará nada.");
-            if(v!=null)ci++;
-            else {
+            if(v==null){
                 if(a.nombres.contains(nombre))
                     throw new IllegalArgumentException("Ya hay una cuenta con el mismo nombre y otro ID. No se combinará automáticamente.");
-                cn++;
+                String apertura=s(c,"fechaSaldoInicial");
+                if(apertura==null&&n(c,"saldoInicialCent")!=0)apertura="0001-01-01";
+                if(apertura!=null){
+                    String mes=apertura.substring(0,7);
+                    for(String cerrado:cerrados)if(cerrado.compareTo(mes)>=0)
+                        throw new IllegalArgumentException("El saldo inicial de una cuenta nueva afecta un mes cerrado. No se modificarán los cierres.");
+                }
+                nuevasC.add(id);
             }
         }
         for(Map<String,Object> m:d.movimientos){
             String id=s(m,"id");
             Map<String,Object> v=a.movs.get(id);
-            if(a.incompatiblesMov.contains(id) || v!=null&&!v.equals(m))
+            if(a.incompatiblesMov.contains(id)||v!=null&&!v.equals(m))
                 throw new IllegalArgumentException("Un movimiento con el mismo ID es distinto, no compatible o se eliminó antes. No se importará nada.");
-            if(v!=null)mi++;else mn++;
+            if(v==null){
+                if(cerrados.contains(s(m,"fecha").substring(0,7)))
+                    throw new IllegalArgumentException("Hay movimientos nuevos en un mes cerrado. No se modificarán los cierres ni se importará parcialmente.");
+                nuevosM.add(id);
+            }
         }
-        return new Vista(d,cn,ci,mn,mi);
+        Map<String,Long> locales=saldosImportacion(db,idsCuentas(d),corte);
+        IntercambioImportacionSaldos.Vista saldos=IntercambioImportacionSaldos.calcular(d,nuevasC,nuevosM,locales,a.filas,corte);
+        return new Vista(d,nuevasC,nuevosM,cerrados,IntercambioSeleccion.huellaEstado(a.catalogo,a.filas,a.eliminados),saldos);
     }
     static Vista aplicar(Context c,Vista previa) {
         if(!CanalApp.esPruebas(c))throw new IllegalStateException("Intercambio no disponible en esta edición.");
@@ -159,10 +215,17 @@ final class IntercambioLocal {
         synchronized(Registro.class) {
             SQLiteDatabase db=Registro.db(c);db.beginTransaction();
             try{
-                Actuales a=actuales(db);actual=plan(a,previa.doc);
-                if(!actual.mismaCantidad(previa))throw new IllegalArgumentException("Los datos cambiaron desde la vista previa. Abre el archivo otra vez.");
+                Actuales a=actuales(db);actual=plan(db,a,previa.doc,LocalDate.now(Registro.BOGOTA));
+                if(!actual.mismaVista(previa))throw new IllegalArgumentException("Los datos, el saldo o el corte cambiaron desde la vista previa. Abre el archivo otra vez.");
                 for(Map<String,Object> cuenta:previa.doc.cuentas)if(!a.cuentas.containsKey(s(cuenta,"id")))insertarCuenta(db,cuenta);
                 for(Map<String,Object> mov:previa.doc.movimientos)if(!a.movs.containsKey(s(mov,"id")))insertarMovimiento(db,mov);
+                // Comprobar saldos y todos los campos del mismo formato ANTES de confirmar SQLite.
+                actual.saldos.comprobarResultado(saldosImportacion(db,idsCuentas(previa.doc),actual.saldos.corte));
+                Actuales despues=actuales(db);
+                for(Map<String,Object> cuenta:previa.doc.cuentas)if(!cuenta.equals(despues.cuentas.get(s(cuenta,"id"))))
+                    throw new IllegalStateException("La cuenta importada no conserva sus campos v1. Se revierte toda la importación.");
+                for(Map<String,Object> movimiento:previa.doc.movimientos)if(!movimiento.equals(despues.movs.get(s(movimiento,"id"))))
+                    throw new IllegalStateException("El movimiento importado no conserva sus campos v1. Se revierte toda la importación.");
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
         }

@@ -55,7 +55,7 @@ class IntercambioPortable(unittest.TestCase):
     def test_contrato_real_es_aditivo_y_previsualizado(self):
         s=(P/'IntercambioLocal.java').read_text()
         self.assertIn('db.beginTransaction()',s)
-        self.assertIn('if(!actual.mismaCantidad(previa))',s)
+        self.assertIn('if(!actual.mismaVista(previa))',s)
         self.assertIn('!v.equals(c)',s)
         self.assertIn('!v.equals(m)',s)
         self.assertIn('if(!a.cuentas.containsKey',s)

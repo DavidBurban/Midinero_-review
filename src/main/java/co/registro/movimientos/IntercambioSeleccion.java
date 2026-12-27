@@ -137,7 +137,7 @@ final class IntercambioSeleccion {
         limiteApple(cuentas.size(),movs.size());
         Documento doc=new Documento(new ArrayList<>(cuentas.values()),movs);
         String json=escribir(doc); // validación completa de tamaño, IDs y estructura antes de confirmar
-        return new Plan(doc,json,huella(catalogo,filas,eliminados),seleccion,incluidas,omitidas,motivos,porCuenta,filas.size(),eliminados,grupos,null);
+        return new Plan(doc,json,huellaEstado(catalogo,filas,eliminados),seleccion,incluidas,omitidas,motivos,porCuenta,filas.size(),eliminados,grupos,null);
     }
     static void limiteApple(int cuentas,int movimientos){
         // La contraparte Apple v1 acepta hasta 5.000 cuentas y 50.000 movimientos por documento.
@@ -156,7 +156,7 @@ final class IntercambioSeleccion {
         catch(JSONException | IllegalArgumentException e){return DATOS;}
     }
     // Incluye también registros excluidos. Si algo cambia durante la vista previa/selector, se recalcula y cancela.
-    private static String huella(List<Cuenta> cs,List<Fila> fs,int eliminados){
+    static String huellaEstado(List<Cuenta> cs,List<Fila> fs,int eliminados){
         try{
             MessageDigest d=MessageDigest.getInstance("SHA-256");
             campo(d,Integer.toString(eliminados));

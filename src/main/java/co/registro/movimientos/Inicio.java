@@ -7598,6 +7598,7 @@ public final class Inicio extends Activity {
     }
 
     private IntercambioSeleccion.Plan intercambioExportacionPendiente;
+    private String perfilIntercambioPendiente;
     private static final String ALCANCE_INTERCAMBIO =
         "Intercambio v1 compatible con cuentas COP (efectivo, ahorro, corriente, depósitos bajo/ordinario o sin definir) y movimientos con cuentas asignadas, incluidos pendientes y transferencias. "
         + "No admite tarjetas de crédito, otras monedas, movimientos sin cuenta o anteriores al saldo inicial. Conserva la fecha civil, no la hora, y no equivale a MDC completo: no incluye fotos, presupuestos, deudas, compromisos, exenciones GMF, historial de eliminados ni vínculos avanzados de negocio.";
@@ -7611,7 +7612,43 @@ public final class Inicio extends Activity {
             .setNeutralButton("Importar JSON",(d,w)->{
                 Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                 startActivityForResult(i,REQ_INTERCAMBIO_IMPORTAR);
-            }).setPositiveButton("Exportar JSON",(d,w)->elegirCuentasIntercambio()).show();
+            }).setPositiveButton("Exportar JSON",(d,w)->menuPerfilIntercambio()).show();
+    }
+    private void menuPerfilIntercambio(){
+        if(privacidad().getBoolean("ocultar_montos",false))return;
+        new DialogoPrivado().setTitle("¿Qué información quieres separar?")
+            .setItems(new String[]{"Solo Negocio (cuentas clasificadas)","Solo Personal (cuentas clasificadas)",
+                "Elegir manualmente cuentas COP compatibles","Clasificar una cuenta"},(d,w)->{
+                if(w==0)prepararIntercambioExportacion(null,"negocio");
+                else if(w==1)prepararIntercambioExportacion(null,"personal");
+                else if(w==2)elegirCuentasIntercambio();
+                else clasificarCuentaIntercambio();
+            }).setNegativeButton("Cancelar",null).show();
+    }
+    private void clasificarCuentaIntercambio(){
+        if(privacidad().getBoolean("ocultar_montos",false))return;
+        try {
+            ArrayList<IntercambioSeleccion.Cuenta> cs=new ArrayList<>();
+            for(IntercambioSeleccion.Cuenta c:IntercambioLocal.catalogoExportacion(getApplicationContext()))if(c.elegible())cs.add(c);
+            if(cs.isEmpty()){avisoModal("Sin cuentas compatibles","No hay cuentas COP compatibles para clasificar.");return;}
+            String[] nombres=new String[cs.size()];
+            for(int i=0;i<cs.size();i++)nombres[i]=cs.get(i).nombre+" · "+IntercambioFormato.s(cs.get(i).dato,"uso").replace("_"," ");
+            new DialogoPrivado().setTitle("Asignar perfil de una cuenta").setItems(nombres,(d,w)->{
+                IntercambioSeleccion.Cuenta cuenta=cs.get(w);
+                String[] usos={"personal","negocio","sin_clasificar"};
+                new DialogoPrivado().setTitle(cuenta.nombre)
+                    .setItems(new String[]{"Personal","Negocio","Sin clasificar"},(d2,w2)->{
+                        String uso=usos[w2];
+                        new DialogoPrivado().setTitle("Confirmar clasificación")
+                            .setMessage("Asignar "+cuenta.nombre+" a "+uso.replace("_"," ")+". Solo cambia su etiqueta; no se modifican saldos, movimientos ni titular. Las cuentas con movimientos contradictorios se excluyen de la exportación guiada.")
+                            .setNegativeButton("Cancelar",null).setPositiveButton("Guardar etiqueta",(d3,w3)->{
+                                if(privacidad().getBoolean("ocultar_montos",false))return;
+                                try{IntercambioLocal.clasificarCuenta(getApplicationContext(),cuenta.id,uso);clasificarCuentaIntercambio();}
+                                catch(RuntimeException e){avisoModal("No se guardó","La clasificación no se pudo guardar.");}
+                            }).show();
+                    }).setNegativeButton("Cancelar",null).show();
+            }).setNegativeButton("Volver",(d,w)->menuPerfilIntercambio()).show();
+        }catch(RuntimeException e){avisoModal("No se pudo leer","Vuelve a abrir el intercambio.");}
     }
     private void elegirCuentasIntercambio(){
         if(privacidad().getBoolean("ocultar_montos",false))return;
@@ -7649,21 +7686,26 @@ public final class Inicio extends Activity {
         },"MiDinero-seleccion-intercambio").start();
     }
     private void prepararIntercambioExportacion(java.util.Set<String> seleccion){
+        prepararIntercambioExportacion(seleccion,null);
+    }
+    private void prepararIntercambioExportacion(java.util.Set<String> seleccion,String perfil){
         if(privacidad().getBoolean("ocultar_montos",false))return;
         new Thread(()->{
             try {
-                IntercambioSeleccion.Plan plan=IntercambioLocal.prepararExportacion(getApplicationContext(),seleccion);
+                IntercambioSeleccion.Plan plan=IntercambioLocal.prepararExportacion(getApplicationContext(),seleccion,perfil);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||privacidad().getBoolean("ocultar_montos",false))return;
                     LinearLayout ficha=campos();
+                    if(perfil!=null)texto(ficha,"Solo "+perfil+" · clasificación explícita por cuenta. No es una clasificación individual de movimientos. Las cuentas mixtas, sin clasificar o del otro perfil se excluyen. Las transferencias cruzadas y sus comisiones se omiten enteras; los saldos pueden diferir. Ningún dato original se borra.",15,cristal.tinta,true);
                     texto(ficha,IntercambioSeleccion.resumen(plan),15,cristal.tinta,false);
                     new DialogoPrivado().setTitle("Vista previa · exportar "+(plan.parcial()?"parcial":"cuentas"))
                         .setView(envolver(ficha)).setNegativeButton("Cancelar",null)
-                        .setNeutralButton("Cambiar selección",(d,w)->elegirCuentasIntercambio())
+                        .setNeutralButton("Cambiar selección",(d,w)->menuPerfilIntercambio())
                         .setPositiveButton(plan.parcial()?"Guardar JSON parcial":"Guardar JSON",(d,w)->{
                             if(privacidad().getBoolean("ocultar_montos",false))return;
                             intercambioExportacionPendiente=plan;
-                            String nombre="MiDinero-intercambio-"+(plan.parcial()?"parcial-":"")+LocalDate.now(Registro.BOGOTA)+".json";
+                            perfilIntercambioPendiente=perfil;
+                            String nombre="MiDinero-intercambio-"+(perfil==null?"":perfil+"-")+(plan.parcial()?"parcial-":"")+LocalDate.now(Registro.BOGOTA)+".json";
                             Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                                 .setType("application/json").putExtra(Intent.EXTRA_TITLE,nombre);
                             try{startActivityForResult(i,REQ_INTERCAMBIO_EXPORTAR);}
@@ -7679,7 +7721,8 @@ public final class Inicio extends Activity {
     }
     private void procesarIntercambio(Uri uri,boolean exportar) {
         final IntercambioSeleccion.Plan preparada=intercambioExportacionPendiente;
-        intercambioExportacionPendiente=null;
+        final String perfil=perfilIntercambioPendiente;
+        intercambioExportacionPendiente=null;perfilIntercambioPendiente=null;
         if(!CanalApp.esPruebas(this)||privacidad().getBoolean("ocultar_montos",false))return;
         if(exportar && preparada==null){
             avisoModal("Vista previa caducada","Vuelve a elegir las cuentas y revisa la vista previa. No se escribieron datos en el archivo.");
@@ -7688,7 +7731,7 @@ public final class Inicio extends Activity {
         new Thread(()->{
             try {
                 if(exportar){
-                    IntercambioSeleccion.Plan actual=IntercambioLocal.prepararExportacion(getApplicationContext(),preparada.seleccion);
+                    IntercambioSeleccion.Plan actual=IntercambioLocal.prepararExportacion(getApplicationContext(),preparada.seleccion,perfil);
                     if(!preparada.mismo(actual))
                         throw new IllegalArgumentException("Los datos cambiaron desde la vista previa. Vuelve a seleccionar y confirmar; no se escribieron datos.");
                     if(privacidad().getBoolean("ocultar_montos",false))
@@ -7730,22 +7773,19 @@ public final class Inicio extends Activity {
     private void confirmarIntercambio(IntercambioLocal.Vista previa) {
         if(privacidad().getBoolean("ocultar_montos",false))return;
         StringBuilder mensaje=new StringBuilder("Se añadirán "+previa.cuentasNuevas+" cuenta(s) y "+previa.movimientosNuevos+" movimiento(s). Se conservarán sin duplicar "+previa.cuentasIguales+" cuenta(s) y "+previa.movimientosIguales+" movimiento(s) ya idénticos.\n\n");
-        for(int i=0;i<Math.min(15,previa.doc.cuentas.size());i++){
-            java.util.Map<String,Object> c=previa.doc.cuentas.get(i);
-            mensaje.append("• ").append(IntercambioFormato.s(c,"nombre")).append(" · ").append(IntercambioFormato.s(c,"tipo")).append("\n");
-        }
-        if(previa.doc.cuentas.size()>15)mensaje.append("… más cuentas compatibles.\n");
-        mensaje.append("\nNo reemplaza ni elimina cuentas o movimientos. Si algún dato cambió o un mes cerrado impide la operación, se cancela todo. Conserva una copia cifrada MDC.");
-        new DialogoPrivado().setTitle("Vista previa · importar sin borrar").setMessage(mensaje.toString())
+        mensaje.append(IntercambioImportacionSaldos.resumen(previa.doc,previa.saldos));
+        mensaje.append("\n\nNo reemplaza ni elimina cuentas o movimientos. Si cambian los datos o un mes cerrado impide la operación, se cancela todo. Conserva una copia cifrada MDC.");
+        LinearLayout ficha=campos();texto(ficha,mensaje.toString(),15,cristal.tinta,false);
+        new DialogoPrivado().setTitle("Vista previa · importar sin borrar").setView(envolver(ficha))
             .setNegativeButton("Cancelar",null).setPositiveButton("Añadir registros",(d,w)->{
                 if(privacidad().getBoolean("ocultar_montos",false))return;
                 new Thread(()->{
                     try {
                         IntercambioLocal.Vista r=IntercambioLocal.aplicar(getApplicationContext(),previa);
                         runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Intercambio registrado",
-                            "Añadidas "+r.cuentasNuevas+" cuenta(s) y "+r.movimientosNuevos+" movimiento(s). Sin sobrescribir ni duplicar registros idénticos.");});
+                            "Añadidas "+r.cuentasNuevas+" cuenta(s) y "+r.movimientosNuevos+" movimiento(s). Saldos y campos v1 verificados sin sobrescribir ni duplicar registros idénticos.");});
                     }catch(RuntimeException e){
-                        runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Importación cancelada","Los datos no se reemplazaron. Revisa conflictos o meses cerrados y abre nuevamente el archivo.");});
+                        runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())avisoModal("Importación cancelada",e instanceof IllegalArgumentException||e instanceof IllegalStateException?e.getMessage():"No se reemplazaron datos. Revisa los conflictos y abre nuevamente el archivo.");});
                     }
                 },"MiDinero-importar-intercambio").start();
             }).show();
@@ -8637,6 +8677,16 @@ public final class Inicio extends Activity {
             ? "Funciona con o sin internet. Tus datos se guardan en este teléfono. Tú eliges si quieres exportarlos o compartirlos."
             : "Registro personal de ingresos y gastos. Los movimientos se guardan localmente en tu teléfono.",
             15, cristal.gris, false);
+        if (esReview()) {
+            LinearLayout historial = tarjetaPagina(ficha, 18);
+            texto(historial, "Historial de actualizaciones", 18, cristal.tinta, true);
+            texto(historial, HistorialPublicacionesReview.AVISO, 14, cristal.gris, false);
+            for (HistorialPublicacionesReview.Entrada entrada : HistorialPublicacionesReview.PUBLICADAS) {
+                texto(historial, entrada.version + " · Compilación " + entrada.codigo, 16, cristal.tinta, true);
+                texto(historial, "Publicación confirmada: " + entrada.fecha, 13, cristal.gris, false);
+                texto(historial, entrada.novedades, 14, cristal.tinta, false);
+            }
+        }
         mostrarPagina(Pagina.APP, "", "Detalles de la app", ficha);
     }
 
